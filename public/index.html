@@ -4,13 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Claude Edits Feedback</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23D97757'/><path d='M12 9l12 7-12 7z' fill='white'/></svg>" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#1b1b1c" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="top">
     <div class="brand"><span class="logo">▶</span> Claude Edits Feedback</div>
     <div class="now" id="nowTitle">Pick a video</div>
+    <div class="srv" id="srvStatus" title="Server status"><i></i><span>Connecting…</span></div>
     <label class="who">Your name <input id="author" placeholder="Name" maxlength="40" /></label>
   </header>
 
@@ -110,5 +114,6 @@
   </main>
   <div class="toast" id="toast"></div>
   <script src="app.js"></script>
+  <script src="shell.js"></script>
 </body>
 </html>

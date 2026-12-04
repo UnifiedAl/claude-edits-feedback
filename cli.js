@@ -6,7 +6,7 @@
 //   node cli.js resolve <match> <id...>
 "use strict";
 const fs = require("fs"), path = require("path");
-const DATA = path.join(__dirname, "data");
+const DATA = process.env.CEF_DATA ? path.resolve(process.env.CEF_DATA) : path.join(__dirname, "data");
 const { tc, where, rangeText, toMarkdown, framingText } = require("./lib");
 const files = () => fs.readdirSync(DATA).filter((f) => f.endsWith(".json")).map((f) => path.join(DATA, f));
 const load = (f) => JSON.parse(fs.readFileSync(f, "utf8"));

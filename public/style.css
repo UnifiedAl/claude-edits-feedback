@@ -123,3 +123,10 @@ body.framing .overlay { cursor: move; }
 .fr-label { display: none; position: absolute; transform: translateY(calc(-100% - 6px)); background: rgba(0,0,0,.72); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; z-index: 3; }
 .fr-label.edited { background: #EAC237; color: #111; font-weight: 600; }
 .pinIcon.fr { color: #EAC237; }
+
+/* ---- 2026-12 upgrade: app shell ---- */
+.srv { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.srv i { width: 8px; height: 8px; border-radius: 50%; background: #666; display: inline-block; }
+.srv.ok i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.srv.down { color: #ff8a8a; }
+.srv.down i { background: #ff4d4d; }
