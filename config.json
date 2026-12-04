@@ -1,0 +1,16 @@
+{
+  "port": 4747,
+  "defaultFps": 25,
+  "scanDepth": 6,
+  "roots": [
+    "/Users/alexunify/Desktop/Claude Code Video Editor",
+    "/Volumes/Alexify 2/01. Projects/CHF/Edits/Claude code edits"
+  ],
+  "onlyInFolders": [
+    "Previews",
+    "Finals",
+    "Renders",
+    "Exports",
+    "Feedback"
+  ]
+}

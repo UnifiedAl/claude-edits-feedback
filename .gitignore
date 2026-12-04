@@ -1,0 +1,6 @@
+# live review data (notes change all the time; backed up separately, never rolled back by git)
+data/
+data-backup-*/
+# test fixtures made during development
+test/
+.DS_Store

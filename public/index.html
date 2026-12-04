@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude Edits Feedback</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23D97757'/><path d='M12 9l12 7-12 7z' fill='white'/></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">▶</span> Claude Edits Feedback</div>
+    <div class="now" id="nowTitle">Pick a video</div>
+    <label class="who">Your name <input id="author" placeholder="Name" maxlength="40" /></label>
+  </header>
+
+  <main class="layout">
+    <aside class="lib">
+      <div class="lib-head">
+        <input id="libSearch" placeholder="Search videos…" />
+        <button id="libRefresh" title="Rescan folders">↻</button>
+      </div>
+      <div id="libList" class="lib-list"></div>
+    </aside>
+
+    <section class="stage">
+      <div class="player-wrap" id="playerWrap">
+        <div class="player" id="player">
+          <video id="video" preload="auto" playsinline></video>
+          <svg id="overlay" class="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+          <div class="fr-label" id="frLabel"></div>
+          <div class="hint" id="hint">Click the picture to pin a spot · drag to draw a box</div>
+          <div class="empty" id="empty">Choose a video from the list on the left</div>
+        </div>
+      </div>
+
+      <div class="scrub" id="scrub">
+        <div class="scrub-track"><div class="scrub-range" id="scrubRange"></div><div class="scrub-fill" id="scrubFill"></div></div>
+        <div class="scrub-markers" id="scrubMarkers"></div>
+        <div class="scrub-head" id="scrubHead"></div>
+        <div class="scrub-tip" id="scrubTip">00:00:00</div>
+      </div>
+
+      <div class="controls">
+        <div class="grp">
+          <button id="bStart" title="Start (Home)">⏮</button>
+          <button id="bBackSec" title="Back 1 s (Shift+←)">−1s</button>
+          <button id="bBack" title="Back 1 frame (←)">◀︎|</button>
+          <button id="bPlay" class="play" title="Play / pause (Space)">▶</button>
+          <button id="bFwd" title="Forward 1 frame (→)">|▶︎</button>
+          <button id="bFwdSec" title="Forward 1 s (Shift+→)">+1s</button>
+          <button id="bEnd" title="End (End)">⏭</button>
+        </div>
+        <div class="tc"><span id="tc">00:00:00</span><small>frame <b id="fr">0</b> / <span id="frTotal">0</span></small></div>
+        <div class="grp">
+          <label class="fps">fps <input id="fps" type="number" min="1" max="120" value="25" /></label>
+          <select id="rate" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          <button id="bFraming" title="Framing: the whole shot (any camera shape) with the 9:16 crop box. Move or resize the box to show the framing you want (F)" hidden>▭ Framing</button>
+          <button id="bLoop" title="Loop the marked range">⟲ range</button>
+          <button id="bMute" title="Mute (M)">🔊</button>
+        </div>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="comp-row">
+          <div class="when">
+            <button type="button" id="bIn" title="Follows the playhead. Press to lock the start here (I)">Start <b id="inTc">00:00:00</b></button>
+            <button type="button" id="bOut" title="Set an end point to make it a range (O)">End <b id="outTc">—</b></button>
+            <button type="button" id="bClearRange" class="ghost" title="Clear the end point">✕</button>
+          </div>
+          <select id="category">
+            <option>General</option><option>Cut / pacing</option><option>Framing / zoom</option><option>B-roll</option>
+            <option>Text / captions</option><option>Graphics / animation</option><option>Colour</option>
+            <option>Music</option><option>SFX</option><option>Dialogue audio</option><option>Transition</option>
+          </select>
+          <span class="pinState" id="pinState">No pin</span>
+          <button type="button" id="bClearPin" class="ghost">Clear pin</button>
+        </div>
+        <textarea id="text" rows="3" placeholder="What should change here? (N to jump here, ↵ to save, ⇧↵ new line)"></textarea>
+        <div class="comp-row end">
+          <span class="editing" id="editing"></span>
+          <button type="button" id="bCancel" class="ghost">Cancel</button>
+          <button type="submit" id="bSave" class="primary">Add note</button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="notes">
+      <div class="notes-head">
+        <h2>Notes <span id="noteCount"></span></h2>
+        <div class="seg" id="filter">
+          <button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button>
+        </div>
+      </div>
+      <div id="noteList" class="note-list"></div>
+      <details class="keys">
+        <summary>Keyboard shortcuts</summary>
+        <ul>
+          <li><kbd>Space</kbd> play / pause</li>
+          <li><kbd>←</kbd> <kbd>→</kbd> one frame · <kbd>Shift</kbd> one second</li>
+          <li><kbd>Home</kbd> <kbd>End</kbd> start / end</li>
+          <li><kbd>I</kbd> <kbd>O</kbd> note start / end</li>
+          <li><kbd>N</kbd> write a note here · <kbd>↵</kbd> save · <kbd>⇧↵</kbd> new line</li>
+          <li><kbd>Esc</kbd> clear pin and range</li>
+          <li><kbd>M</kbd> mute</li>
+          <li><kbd>F</kbd> framing view (whole shot with the 9:16 box)</li>
+        </ul>
+      </details>
+    </aside>
+  </main>
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
