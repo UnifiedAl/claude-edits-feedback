@@ -24,3 +24,19 @@ Make a companion for every preview or rough cut (from the A-roll job dir):
 It writes `<Previews>/.framing/<name>.mp4` (same timeline and audio) and `<name>.json`. It reads the crop boxes the
 renders actually used: render_cut's EDL columns 9-14, render_broll's assets/broll/<id>.json, and build.py's
 src/timeline.json (b-roll placements). Shared crop maths for any shape: tools/framing/crop.py.
+
+## 2026-12 upgrade (full guide: UPGRADE-REPORT.md)
+- Runs at login (launchd agent `com.claude-edits-feedback.server`, `launchd/install.sh [--remove]`); install it as a
+  Brave app (menu → Save and Share → Install). The `.command` file still works and never starts a second copy.
+- Project bar: stages Rough cut → Grade → Plan → Build/Edit → Audio → Final 9:16 → Client → Versions with Approve,
+  Ready for Claude, status badge. New-version alert + autoload, "Fixed?" checklist of the previous version, A/B (B).
+- Faster notes: hold V (voice, local faster-whisper), 1–9 quick notes (⚙), Contact sheet tab.
+- Stills (mockups, grade) with pins/notes, grade before/after + reference + nudges; PLAN.md view with row approve /
+  comment / option pickers / music under the cut / b-roll swap; mockup vs render (P).
+- Script tab (word-timed transcript edits) and take picker; Project tab (raw audio, client feedback, deliverables + QA).
+- Framing view targets 9:16 / 1:1 / 16:9 with guides and "copy to all A-roll shots".
+
+Claude's side: start every session with `node cli.js next`; set badges with `node cli.js status <project> editing|rendering|ready --file <preview>`;
+make companions with every preview (`node cli.js companions <preview>` + framing export). `node cli.js help` lists everything.
+Code: server.js (original routes) · routes.js / extras.js (new API) · store.js (shared) · cli.js + cli-extras.js · public/*.js.
+State: data/projects/*.json (stages, status, inbox), data/settings, data/cache, data/voice. Note JSON format unchanged (new fields are optional).
