@@ -36,6 +36,7 @@
           <svg id="overlay" class="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
           <div class="fr-label" id="frLabel"></div>
           <div class="ab-label" id="abLabel"></div>
+          <div class="rec" id="rec">● Recording · release V</div>
           <div class="hint" id="hint">Click the picture to pin a spot · drag to draw a box</div>
           <div class="empty" id="empty">Choose a video from the list on the left</div>
         </div>
@@ -84,6 +85,7 @@
           <span class="pinState" id="pinState">No pin</span>
           <button type="button" id="bClearPin" class="ghost">Clear pin</button>
         </div>
+        <div class="quick" id="quick"></div>
         <textarea id="text" rows="3" placeholder="What should change here? (N to jump here, ↵ to save, ⇧↵ new line)"></textarea>
         <div class="comp-row end">
           <span class="editing" id="editing"></span>
@@ -93,7 +95,9 @@
       </form>
     </section>
 
-    <aside class="notes">
+    <aside class="notes" id="rside">
+      <nav class="rtabs" id="rtabs"><button data-tab="notes" class="on">Notes</button></nav>
+      <div class="rpane" data-pane="notes">
       <div class="notes-head">
         <h2>Notes <span id="noteCount"></span></h2>
         <div class="seg" id="filter">
@@ -102,6 +106,7 @@
       </div>
       <div id="carry" class="carry" hidden></div>
       <div id="noteList" class="note-list"></div>
+      </div>
       <details class="keys">
         <summary>Keyboard shortcuts</summary>
         <ul>
@@ -113,13 +118,19 @@
           <li><kbd>Esc</kbd> clear pin and range</li>
           <li><kbd>M</kbd> mute</li>
           <li><kbd>F</kbd> framing view (whole shot with the 9:16 box)</li>
+          <li><kbd>B</kbd> A/B: flip to the previous version at the same frame</li>
+          <li>Hold <kbd>V</kbd> voice note: speak, release, it's typed into the note box</li>
+          <li><kbd>1</kbd>–<kbd>9</kbd> quick notes at the playhead (edit them in ⚙)</li>
         </ul>
       </details>
     </aside>
   </main>
   <div class="toast" id="toast"></div>
+  <dialog id="settingsDlg" class="dlg"></dialog>
   <script src="shell.js"></script>
   <script src="app.js"></script>
   <script src="project.js"></script>
+  <script src="quick.js"></script>
+  <script src="sheet.js"></script>
 </body>
 </html>

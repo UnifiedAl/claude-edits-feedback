@@ -174,3 +174,36 @@ button.on-bad { background: #4a2323; border-color: #c25050; color: #ffc9c9; }
 .note-extra { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .tag { font-size: 10.5px; border-radius: 5px; padding: 1px 6px; background: #333; color: #ddd; }
 .tag-client { background: #b6453d; color: #fff; font-weight: 700; }
+
+/* ---- phase 2: tabs, quick notes, voice, contact sheet, settings ---- */
+.rtabs { display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.rtabs button { border-radius: 7px 7px 0 0; border-bottom: 0; padding: 5px 10px; font-size: 12.5px; background: transparent; color: var(--muted); position: relative; }
+.rtabs button.on { background: var(--panel2); color: var(--text); border-color: var(--line); }
+.rtabs button[data-badge]:not([data-badge=""])::after { content: attr(data-badge); margin-left: 5px; background: var(--accent); color: #fff; border-radius: 999px; padding: 0 5px; font-size: 10px; }
+.rpane { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
+.rpane[hidden] { display: none; }
+.pane-body { overflow: auto; flex: 1; padding: 10px; }
+.quick { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick button { font-size: 11.5px; padding: 3px 8px; }
+.quick button kbd { margin-right: 4px; font-size: 10px; padding: 0 4px; }
+.quick .qset { margin-left: auto; }
+.rec { display: none; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; background: #c62828; color: #fff; font-weight: 700; padding: 5px 14px; border-radius: 999px; font-size: 13px; pointer-events: none; animation: recpulse 1s infinite; }
+.rec.on { display: block; }
+.rec.busy { background: #333; animation: none; }
+@keyframes recpulse { 50% { opacity: .65; } }
+.voice-play { font-size: 11px; padding: 2px 7px; }
+.sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.sheet-grid figure { margin: 0; cursor: pointer; position: relative; border-radius: 6px; overflow: hidden; border: 2px solid transparent; background: #000; }
+.sheet-grid figure.here { border-color: var(--accent); }
+.sheet-grid figure.has-note::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 1px solid #000; }
+.sheet-grid img { width: 100%; display: block; }
+.sheet-grid figcaption { position: absolute; left: 0; right: 0; bottom: 0; font: 10px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.65); padding: 1px 4px; }
+.sheet-bar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.sheet-bar select { font-size: 12px; padding: 2px 6px; }
+.dlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: min(560px, 92vw); }
+.dlg::backdrop { background: rgba(0,0,0,.6); }
+.dlg h3 { margin: 0 0 10px; }
+.dlg .row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+.dlg .row input { flex: 1; }
+.dlg .muted { color: var(--muted); font-size: 12px; }
+.dlg .end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

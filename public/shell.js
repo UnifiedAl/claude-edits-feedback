@@ -28,3 +28,28 @@ async function checkHealth() {
 }
 checkHealth();
 setInterval(checkHealth, 5000);
+
+// ---------- right-panel tabs (Notes, Contact sheet, Script, Plan, Project …) ----------
+window.Tabs = {
+  cur: "notes", defs: {},
+  add(key, label, opts = {}) {
+    const nav = document.getElementById("rtabs");
+    const b = document.createElement("button"); b.dataset.tab = key; b.textContent = label; if (opts.title) b.title = opts.title;
+    nav.appendChild(b);
+    const pane = document.createElement("div"); pane.className = "rpane"; pane.dataset.pane = key; pane.hidden = true;
+    const keys = document.querySelector("#rside > details.keys");
+    document.getElementById("rside").insertBefore(pane, keys);
+    this.defs[key] = { ...opts, pane, btn: b };
+    return pane;
+  },
+  show(key) {
+    if (!document.querySelector(`.rpane[data-pane="${key}"]`)) return;
+    this.cur = key;
+    document.querySelectorAll("#rtabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === key));
+    document.querySelectorAll("#rside .rpane").forEach((p) => (p.hidden = p.dataset.pane !== key));
+    const d = this.defs[key]; if (d && d.onShow) d.onShow(d.pane);
+  },
+  badge(key, txt) { const d = this.defs[key]; if (d) d.btn.dataset.badge = txt || ""; },
+  visible(key, on) { const d = this.defs[key]; if (d) { d.btn.hidden = !on; if (!on && this.cur === key) this.show("notes"); } },
+};
+document.getElementById("rtabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) Tabs.show(b.dataset.tab); });

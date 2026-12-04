@@ -388,6 +388,7 @@ function resetComposer() {
   $("#bSave").textContent = "Add note"; $("#editing").textContent = "";
   $("#composer").classList.remove("editing-mode");
   renderComposerTimes(); renderOverlay();
+  if (window.Hooks) Hooks.emit("reset");
 }
 $("#bIn").onclick = () => { S.inT = video.currentTime; S.inSet = true; if (S.outT != null && S.outT <= S.inT) S.outT = null; renderComposerTimes(); };
 $("#bOut").onclick = () => { const t = video.currentTime; if (t > S.inT) { S.outT = t; S.inSet = true; renderComposerTimes(); } else toast("End must be after the start"); };
@@ -424,6 +425,7 @@ $("#composer").addEventListener("submit", async (e) => {
     category: $("#category").value, pin: S.pin, author: $("#author").value.trim() || "Reviewer",
   };
   if (S.frEdit) note.framing = frNote(); else if (S.editId) note.framing = null;
+  if (window.noteAugment) noteAugment(note, existing);   // voice attachment, still / plan specifics …
   // snapshot is taken at the note's start frame
   let snap = null;
   if (Math.abs(video.currentTime - S.inT) > 0.5 / fpsNow()) {
