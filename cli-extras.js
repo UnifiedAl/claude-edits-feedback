@@ -9,7 +9,45 @@ const HELP = [
   ["plan <project> [--file PLAN_v3.md]", "plan rows approved / commented, plus picks"],
   ["broll-thumbs <project> --footage <dir> [--per 3]", "make the b-roll thumbnails companion (<Previews>/.broll/)"],
   ["grade-pair <still> --before <img> [--reference <img>]", "before/after (+ reference) for the grade slider (.grade/)"],
+  ["transcript <preview> [--model small.en] [--captions x.srt]", "word-timed transcript companion (<Previews>/.transcript/)"],
+  ["alternates <preview> <spec.json>", "alternate takes companion + small proxies (<Previews>/.alternates/)"],
+  ["companions <preview> [--alternates spec.json]", "everything for a new preview: transcript (+ alternates). Framing: tools/framing/export_framing.py"],
 ];
+const VENV_PY = S.CONFIG.python || path.join(require("os").homedir(), "video-editor/.venv/bin/python");
+function previewPath(arg) {
+  if (arg && fs.existsSync(arg)) return path.resolve(arg);
+  const v = S.library(true).videos.find((x) => x.name.includes(arg) || x.path.includes(arg));
+  if (!v) { console.error(`No preview matches "${arg}"`); process.exit(1); }
+  return v.path;
+}
+function makeTranscript(prev, a) {
+  const args = [path.join(S.ROOT, "tools", "make_transcript.py"), prev];
+  const model = a.model, caps = a.captions;
+  if (model) args.push("--model", model); if (caps) args.push("--captions", caps);
+  const r = spawnSync(VENV_PY, args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HF_HUB_OFFLINE: "1" } });
+  process.stdout.write(String(r.stdout));
+  if (r.status !== 0) { console.error(String(r.stderr).split("\n").filter((l) => !/ctranslate2/.test(l)).join("\n")); return false; }
+  return true;
+}
+// spec: { "lines": [ { "line": "L3", "text": "…", "t0": 4.2, "t1": 7.9, "current": "T2",
+//   "takes": [ { "id": "T1", "label": "Take 1 · C0012", "src": "/abs/source.mp4", "in": 62.1, "out": 65.4, "text": "…" } ] } ] }
+function makeAlternates(prev, specFile) {
+  const spec = JSON.parse(fs.readFileSync(specFile, "utf8"));
+  const stem = path.basename(prev, path.extname(prev));
+  const dir = path.join(path.dirname(prev), ".alternates"), clipDir = path.join(dir, stem);
+  fs.mkdirSync(clipDir, { recursive: true });
+  let n = 0;
+  for (const ln of spec.lines || []) for (const t of ln.takes || []) {
+    if (!t.src || !fs.existsSync(t.src)) { console.error(`  missing source for ${ln.line}/${t.id}: ${t.src}`); continue; }
+    const clip = `${String(ln.line || "line").replace(/[^\w-]+/g, "_")}_${String(t.id).replace(/[^\w-]+/g, "_")}.mp4`;
+    const pad = Number(spec.pad ?? 0.3), ss = Math.max(0, Number(t.in) - pad), dur = Number(t.out) - Number(t.in) + 2 * pad;
+    const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-ss", String(ss), "-i", t.src, "-t", String(dur), "-vf", "scale=-2:540", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", path.join(clipDir, clip)]);
+    if (r.status === 0) { t.clip = path.join(stem, clip); t.pad = ss === 0 ? Number(t.in) : pad; n++; } else console.error(`  ffmpeg failed for ${clip}: ${r.stderr}`);
+  }
+  spec.video = path.basename(prev); spec.made = new Date().toISOString();
+  fs.writeFileSync(path.join(dir, stem + ".json"), JSON.stringify(spec, null, 1));
+  console.log(`alternates companion: ${path.join(dir, stem + ".json")} (${(spec.lines || []).length} lines, ${n} take proxies)`);
+}
 const ffprobeDur = (f) => { const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]); return Number(String(r.stdout).trim()) || 0; };
 const VEXT = /\.(mp4|mov|m4v|mxf|mts|avi)$/i;
 function help() { console.log("\nMore commands:"); for (const [c, d] of HELP) console.log(`  node cli.js ${c.padEnd(44)} ${d}`); }
@@ -63,6 +101,24 @@ function run(cmd, a, h) {
     }
     fs.writeFileSync(path.join(out, "index.json"), JSON.stringify(index, null, 1));
     console.log(`b-roll thumbnails companion: ${path.join(out, "index.json")} (${index.clips.length} clips)`);
+    return true;
+  }
+  if (cmd === "transcript") {
+    const model = h.flag(a, "--model"), captions = h.flag(a, "--captions");
+    makeTranscript(previewPath(a[0]), { model, captions });
+    return true;
+  }
+  if (cmd === "alternates") {
+    if (!a[1] || !fs.existsSync(a[1])) { console.error("alternates <preview> <spec.json>   (spec format: see cli-extras.js)"); process.exit(1); }
+    makeAlternates(previewPath(a[0]), a[1]);
+    return true;
+  }
+  if (cmd === "companions") {
+    const alt = h.flag(a, "--alternates"), model = h.flag(a, "--model"), captions = h.flag(a, "--captions");
+    const prev = previewPath(a[0]);
+    makeTranscript(prev, { model, captions });
+    if (alt) makeAlternates(prev, alt);
+    console.log("Also make the framing companion for A-roll previews: ~/video-editor/tools/framing/export_framing.py (see README)");
     return true;
   }
   if (cmd === "grade-pair") {

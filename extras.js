@@ -253,6 +253,16 @@ async function handle(req, res, url, ctx) {
     for (const c of j.clips || []) for (const t of c.thumbs || []) t.url = `/api/file?id=${S.idOf(path.join(path.dirname(f), t.file))}`;
     return send(res, 200, j);
   }
+  if (p === "/api/companion") {   // <Previews>/.transcript/<stem>.json, .alternates/<stem>.json
+    const file = S.pathFromId(q.get("id")), kind = q.get("kind");
+    if (!["transcript", "alternates"].includes(kind)) throw new Error("bad kind");
+    const f = path.join(path.dirname(file), "." + kind, path.basename(file, path.extname(file)) + ".json");
+    if (!fs.existsSync(f)) return send(res, 200, { none: true });
+    await ctx.materialize(f);
+    const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    if (kind === "alternates") for (const ln of j.lines || []) for (const t of ln.takes || []) if (t.clip) t.url = `/api/file?id=${S.idOf(path.join(path.dirname(f), t.clip))}`;
+    return send(res, 200, j);
+  }
   if (p.startsWith("/api/cache/")) {
     const f = path.join(S.CACHE, path.normalize(decodeURIComponent(p.slice("/api/cache/".length))));
     if (!f.startsWith(S.CACHE + path.sep)) return send(res, 403, { error: "forbidden" });
