@@ -12,7 +12,21 @@ const HELP = [
   ["transcript <preview> [--model small.en] [--captions x.srt]", "word-timed transcript companion (<Previews>/.transcript/)"],
   ["alternates <preview> <spec.json>", "alternate takes companion + small proxies (<Previews>/.alternates/)"],
   ["companions <preview> [--alternates spec.json]", "everything for a new preview: transcript (+ alternates). Framing: tools/framing/export_framing.py"],
+  ["audio-exported <project> <wav>", "record the raw dialogue WAV you exported (the watcher then ignores it)"],
+  ["client-note <file> <time> \"text\" --req N [--end t] [--category X] [--pin x,y]", "CLIENT note from a pasted request; the reviewer checks it in the app"],
+  ["client <project>", "pasted client requests and their CLIENT notes"],
+  ["deliverables <project>", "the requested ratios/subs and which files exist"],
+  ["qa <file> [--n 48]", "one JPG contact sheet of a render, for checking (prints the path)"],
 ];
+// "12.5", "00:12:13" (mm:ss:ff at fps), "0:12.5" → seconds
+function parseTime(x, fps) {
+  const s = String(x).trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
+  const p = s.split(":").map(Number);
+  if (p.length === 3) return p[0] * 60 + p[1] + p[2] / (fps || 25);
+  if (p.length === 2) return p[0] * 60 + p[1];
+  throw new Error("bad time " + x);
+}
 const VENV_PY = S.CONFIG.python || path.join(require("os").homedir(), "video-editor/.venv/bin/python");
 function previewPath(arg) {
   if (arg && fs.existsSync(arg)) return path.resolve(arg);
@@ -119,6 +133,65 @@ function run(cmd, a, h) {
     makeTranscript(prev, { model, captions });
     if (alt) makeAlternates(prev, alt);
     console.log("Also make the framing companion for A-roll previews: ~/video-editor/tools/framing/export_framing.py (see README)");
+    return true;
+  }
+  if (cmd === "audio-exported") {
+    const dir = h.findProject(a[0]); const wav = a[1];
+    if (!wav) { console.error("audio-exported <project> <wav path or name>"); process.exit(1); }
+    const st = S.readProject(dir), name = path.basename(wav);
+    st.audio.exported = [...new Set([...(st.audio.exported || []), name])];
+    st.audio.known = [...new Set([...(st.audio.known || []), name])];
+    st.audio.requested = null;
+    for (const it of st.inbox) if (it.type === "audio-export" && !it.done) it.done = new Date().toISOString();
+    st.status = { state: "waiting", note: "Raw audio exported: enhance it in Adobe Podcast and drop the WAV in Audio/", at: new Date().toISOString() };
+    S.writeProject(dir, st);
+    console.log(`${path.basename(dir)}: raw audio recorded (${name}). Badge → Waiting on me. The app's ⬇ Raw audio button downloads it.`);
+    return true;
+  }
+  if (cmd === "client-note") {
+    const req = h.flag(a, "--req"), end = h.flag(a, "--end"), cat = h.flag(a, "--category"), pin = h.flag(a, "--pin");
+    const v = S.library(true).videos.find((x) => x.path === path.resolve(a[0] || "") || x.name.includes(a[0] || "\0"));
+    if (!v || a[1] == null || !a[2]) { console.error('client-note <file> <time> "text" --req N [--end t] [--category X] [--pin x,y]'); process.exit(1); }
+    const fb = S.readFeedback(v.path), fps = fb.fps || 25;
+    const t = parseTime(a[1], fps), e = end != null ? parseTime(end, fps) : null;
+    const note = { time: Math.floor(t * fps + 1e-3) / fps, end: e != null ? Math.floor(e * fps + 1e-3) / fps : null, frame: Math.floor(t * fps + 1e-3), text: a[2], category: cat || "General",
+      author: "Client (via Claude)", tag: "CLIENT", pending: true, ...(req ? { clientReq: Number(req) } : {}) };
+    if (pin) { const [x, y] = pin.split(",").map(Number); note.pin = { x, y }; }
+    const out = require("./routes").saveNote(v.path, { note });
+    const added = out.notes.reduce((m, n) => (n.id > m.id ? n : m), { id: 0 });
+    console.log(`CLIENT note #${added.id} on ${v.name} at ${a[1]}: waiting for the reviewer to check it in the app`);
+    return true;
+  }
+  if (cmd === "client") {
+    const dir = h.findProject(a[0]), st = S.readProject(dir);
+    if (!st.client.length) console.log("No client requests pasted yet.");
+    for (const r of st.client) console.log(`#${r.id} [${r.status}] ${r.at.slice(0, 16).replace("T", " ")}${r.file ? " on " + path.basename(r.file) : ""}\n   ${r.text.replace(/\n/g, "\n   ")}\n`);
+    const lib = S.library(true);
+    for (const v of lib.videos.filter((x) => x.project === dir)) for (const n of S.readFeedback(v.path).notes.filter((n) => n.tag === "CLIENT"))
+      console.log(`  ${v.name} #${n.id} ${n.pending ? "(not checked yet)" : n.status === "resolved" ? "(resolved)" : "(checked: action it)"} ${n.text}`);
+    return true;
+  }
+  if (cmd === "deliverables") {
+    const dir = h.findProject(a[0]), st = S.readProject(dir), X = require("./extras");
+    const req = st.deliverables.request, have = X.deliverables(dir);
+    console.log(req ? `Requested ${req.at.slice(0, 16).replace("T", " ")} by ${req.by} [${req.status}]: ${req.items.map(X.delivLabel).join(", ")}${req.note ? `\n  note: ${req.note}` : ""}` : "No deliverables requested yet.");
+    for (const k of Object.keys(X.DELIV)) {
+      const f = have[k] && have[k][0], want = req && req.items.includes(k);
+      console.log(`  ${want ? "■" : "□"} ${X.delivLabel(k).padEnd(16)} ${f ? f.sub + "/" + f.name : want ? "— not made yet" : ""}`);
+    }
+    console.log("Naming: CODE-Vertical|Square|Landscape[-NoSubs]-vN.mp4 in Finals/");
+    return true;
+  }
+  if (cmd === "qa") {
+    const n = Number(h.flag(a, "--n") || 48);
+    const f = a[0] && fs.existsSync(a[0]) ? path.resolve(a[0]) : (S.library(true).videos.find((x) => x.name.includes(a[0] || "\0")) || {}).path;
+    if (!f) { console.error("qa <file>"); process.exit(1); }
+    const dur = ffprobeDur(f) || 10, step = Math.max(dur / n, 0.04), cols = 8, rows = Math.ceil(n / cols);
+    const out = path.join(S.CACHE, "qa", path.basename(f, path.extname(f)) + "-QA.jpg");
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-i", f, "-vf", `fps=1/${step.toFixed(4)},scale=240:-2,tile=${cols}x${rows}:padding=4:color=0x111111`, "-frames:v", "1", "-q:v", "4", out]);
+    if (r.status !== 0) { console.error(String(r.stderr)); process.exit(1); }
+    console.log(`QA sheet (${n} frames, every ${step.toFixed(2)} s): ${out}`);
     return true;
   }
   if (cmd === "grade-pair") {

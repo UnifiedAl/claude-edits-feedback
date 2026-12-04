@@ -7,7 +7,7 @@ const S = require("./store");
 
 // note fields the app may set (anything else in the request is ignored)
 const NOTE_KEYS = ["time", "end", "frame", "text", "category", "pin", "framing", "status", "author", "reply",
-  "tag", "voice", "row", "broll", "take", "pending", "quick", "still", "transcriptEdit", "check", "from"];
+  "tag", "voice", "row", "broll", "take", "pending", "quick", "still", "transcriptEdit", "check", "from", "clientReq"];
 const KEEP_NULL = new Set(["end", "pin", "framing", "reply"]);   // old behaviour: these may be stored as null
 
 function saveNote(file, body) {
@@ -28,14 +28,17 @@ function saveNote(file, body) {
     note.snapshot = name;
   }
   S.writeFeedback(file, fb);
-  if (n.tag === "CLIENT" && n.pending === false) clientNoteChecked(file, note);
+  if (note.tag === "CLIENT" && n.pending === false) clientNoteChecked(file, note);
   return fb;
 }
 // a CLIENT note the reviewer has checked becomes actionable: tell Claude through the inbox
 function clientNoteChecked(file, note) {
   const dir = S.projectDirOf(file); if (!dir) return;
   const st = S.readProject(dir);
-  S.pushInbox(st, "client-notes", `CLIENT note #${note.id} checked on ${path.basename(file)}: ${note.text.slice(0, 80)}`, { file, note: note.id });
+  const it = st.inbox.find((x) => x.type === "client-notes" && !x.done && x.data && x.data.file === file);
+  if (it) { it.data.notes = [...new Set([...(it.data.notes || []), note.id])]; it.text = `${it.data.notes.length} CLIENT notes checked on ${path.basename(file)}: ready to action (#${it.data.notes.join(", #")})`; it.at = new Date().toISOString(); }
+  else S.pushInbox(st, "client-notes", `CLIENT note #${note.id} checked on ${path.basename(file)}: ready to action`, { file, notes: [note.id] });
+  st.status = { state: "queued", note: "Client notes checked", at: new Date().toISOString() };
   S.writeProject(dir, st);
 }
 
@@ -73,7 +76,7 @@ function projectView(dir) {
   const lib = S.library();
   const inP = (x) => x.project === dir;
   return {
-    ...st, id: S.idOf(dir), name: path.basename(dir),
+    ...st, id: S.idOf(dir), dir, name: path.basename(dir),
     stageList: S.STAGES.map(([k, label]) => ({ key: k, label, approved: (st.stages[k] || {}).approved || null, by: (st.stages[k] || {}).by || null })),
     statusLabels: S.STATUS,
     videos: lib.videos.filter(inP).map(slim), stills: lib.stills.filter(inP).map(slim), plans: lib.plans.filter(inP).map(slim),
@@ -87,6 +90,7 @@ function projectAction(dir, b) {
   const by = b.by || "Reviewer";
   const now = new Date().toISOString();
   const label = (k) => (S.STAGES.find((s) => s[0] === k) || [k, k])[1];
+  if (b.action === "approve" || b.action === "setStage") delete st.inferred;
   switch (b.action) {
     case "approve": {
       const k = b.stage || st.stage;

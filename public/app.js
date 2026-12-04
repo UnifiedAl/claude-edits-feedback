@@ -264,15 +264,26 @@ async function loadFraming() {
     S.fr = j; $("#bFraming").hidden = false;
   } catch {}
 }
-const frK = () => (S.fr ? S.fr.outAspect * S.fr.canvasH / S.fr.canvasW : 0.31640625);   // canvas-normalised w = h * K keeps 9:16
+const frK = () => (S.fr ? (S.frTarget || S.fr.outAspect) * S.fr.canvasH / S.fr.canvasW : 0.31640625);   // canvas-normalised w = h * K keeps the target shape
+const frTargetName = () => (!S.frTarget ? "9:16" : S.frTarget === 1 ? "1:1" : "16:9");
+// the preview's 9:16 box turned into the chosen target shape (same centre and height, shrunk to fit the picture)
+function fitTarget(g, r) {
+  const A = S.frTarget; if (!A || !r) return r;
+  const sw = g.srcW || S.fr.canvasW, sh = g.srcH || S.fr.canvasH;
+  let h = r.h, w = (A * h * sh) / sw;
+  if (w > 1) { w = 1; h = (w * sw) / (A * sh); }
+  if (h > 1) { h = 1; w = (A * sh) / sw; }
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  return { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w, h };
+}
 function frSeg(t) {
   if (!S.fr) return null;
   const f = frameOf(t);
   return S.fr.segments.find((g) => (g.f0 != null ? f >= g.f0 && f < g.f1 : t >= g.t0 && t < g.t1)) || S.fr.segments[S.fr.segments.length - 1];
 }
-function segRectAt(g, t) {   // the crop box at this frame (b-roll push-ins move it)
-  if (g.rects) return g.rects[clamp(frameOf(t) - g.f0, 0, g.rects.length - 1)];
-  return g.rect;
+function segRectAt(g, t) {   // the crop box at this frame (b-roll push-ins move it), in the target shape
+  if (g.rects) return fitTarget(g, g.rects[clamp(frameOf(t) - g.f0, 0, g.rects.length - 1)]);
+  return fitTarget(g, g.rect);
 }
 const toCanvas = (g, r) => ({ x: g.pic.x + r.x * g.pic.w, y: g.pic.y + r.y * g.pic.h, w: r.w * g.pic.w, h: r.h * g.pic.h });
 const toSrc = (g, c) => ({ x: (c.x - g.pic.x) / g.pic.w, y: (c.y - g.pic.y) / g.pic.h, w: c.w / g.pic.w, h: c.h / g.pic.h });
@@ -281,18 +292,21 @@ function frNote() {
   const g = S.frEdit.seg, r = S.frEdit.rect, o = S.frEdit.orig || g.rect;
   const push = g.rect && o ? g.rect.h / o.h : 1;   // b-roll push-in at this frame (1 = none)
   const nums = frNums(g, r);
+  const all = $("#frAll") && $("#frAll").checked && g.kind === "aroll";
   return { kind: g.kind, id: g.id ?? null, take: g.take ?? null, src: g.src ?? null, srcW: g.srcW, srcH: g.srcH, srcIn: g.srcIn ?? null,
-    yanchor: g.yanchor ?? 0.3, rect: r, orig: o, ...nums, origZoom: (g.baseH ?? 1) / o.h, push, shotZoom: nums.zoom / push };
+    yanchor: g.yanchor ?? 0.3, rect: r, orig: o, ...nums, origZoom: (g.baseH ?? 1) / o.h, push, shotZoom: nums.zoom / push,
+    target: frTargetName(), ...(all ? { applyAll: true } : {}) };
 }
 function frStateText() {
   const g = S.frEdit.seg, o = S.frEdit.orig || g.rect;
-  return `Framing box set · ${Math.round(((g.baseH ?? 1) / o.h) * 100)}% → ${Math.round(frNums(g, S.frEdit.rect).zoom * 100)}%`;
+  return `Framing box set${S.frTarget ? " (" + frTargetName() + ")" : ""} · ${Math.round(((g.baseH ?? 1) / o.h) * 100)}% → ${Math.round(frNums(g, S.frEdit.rect).zoom * 100)}%`;
 }
 function setFramingMode(on, frame) {
   if (!S.cur || (on && !S.fr)) return;
   const f = frame ?? curFrame(), playing = !video.paused, rate = video.playbackRate;
   S.frMode = on;
   $("#bFraming").classList.toggle("on", on); document.body.classList.toggle("framing", on);
+  $("#frTarget").hidden = !on; if (!on) { $("#frGuides").innerHTML = ""; $("#frAllWrap").hidden = true; }
   $("#hint").textContent = on ? "Drag the box to move it · drag a corner to resize · click to centre it there" : "Click the picture to pin a spot · drag to draw a box";
   video.src = on ? `/api/framing-video?id=${encodeURIComponent(S.cur.id)}` : `/api/video?id=${encodeURIComponent(S.cur.id)}`;
   video.addEventListener("loadedmetadata", () => { fit(); video.playbackRate = rate; seekFrame(f); if (playing) video.play(); renderOverlay(); }, { once: true });
@@ -354,6 +368,7 @@ function renderFraming() {
     }
     const editing = S.frEdit && S.frEdit.seg === g;
     if (editing) svg += rectSvg(toCanvas(g, S.frEdit.orig || g.rect), "rgba(255,255,255,.75)", 1.5, "6 5");
+    svg += guidesSvg(box);
     svg += rectSvg(box, editing ? "#EAC237" : "#fff", editing ? 3 : 2);
     if (g.editable) {
       const ov = overlay.getBoundingClientRect(), hw = (9 / (ov.width || 1)) * 1000, hh = (9 / (ov.height || 1)) * 1000;
@@ -366,12 +381,29 @@ function renderFraming() {
     lab.style.transform = box.y * (overlay.getBoundingClientRect().height || 0) < 28 ? "translate(6px, 6px)" : "";
     lab.textContent = !g.editable ? "Preview frame · no wider picture"
       : editing ? frStateText().replace("Framing box set · ", "Your framing · ")
-      : `9:16 frame · ${Math.round(frNums(g, segRectAt(g, t)).zoom * 100)}%${who ? " · " + who : ""}`;
-  } else $("#frLabel").style.display = "none";
+      : `${frTargetName()} frame · ${Math.round(frNums(g, segRectAt(g, t)).zoom * 100)}%${who ? " · " + who : ""}`;
+  } else { $("#frLabel").style.display = "none"; $("#frGuides").innerHTML = ""; }
+  { const sg = S.frEdit ? S.frEdit.seg : frSeg(video.currentTime); $("#frAllWrap").hidden = !(sg && sg.kind === "aroll" && sg.editable); }
   overlay.innerHTML = svg;
   $("#pinState").textContent = S.frEdit ? frStateText() + (eg !== g ? ` (${eg.kind === "broll" ? "b-roll " + eg.id : "take " + eg.id})` : "") : "Framing view";
   $("#pinState").classList.toggle("has", !!S.frEdit);
 }
+// where subtitles and graphics sit inside the target frame (Settings → guides, fractions of the frame height)
+function guidesSvg(box) {
+  const G = (typeof Q !== "undefined" && Q.settings && Q.settings.guides && Q.settings.guides[frTargetName()]) || null;
+  const lab = $("#frGuides");
+  if (!G || store.get("cef-guides", "1") !== "1") { lab.innerHTML = ""; return ""; }
+  let svg = "", html = "";
+  for (const [k, name, col] of [["graphics", "Hook / CTA / graphics", "102,170,255"], ["subs", "Subtitles", "234,194,55"]]) {
+    const b = G[k]; if (!b) continue;
+    const y = box.y + b[0] * box.h, h = (b[1] - b[0]) * box.h;
+    svg += `<rect x="${box.x * 1000}" y="${y * 1000}" width="${box.w * 1000}" height="${h * 1000}" fill="rgba(${col},.10)" stroke="rgba(${col},.85)" stroke-dasharray="5 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    html += `<div class="fr-guide" style="left:${box.x * 100}%;top:${y * 100}%;color:rgb(${col})">${name}</div>`;
+  }
+  lab.innerHTML = html;
+  return svg;
+}
+$("#frTarget").onchange = (e) => { S.frTarget = Number(e.target.value) || null; S.frEdit = null; renderOverlay(); toast(`Framing for ${frTargetName()}`); };
 function drawFramingSnapshot(g2d, cw, ch) {
   const g = S.frEdit.seg, r = toCanvas(g, S.frEdit.rect), o = toCanvas(g, S.frEdit.orig || g.rect);
   g2d.save(); g2d.fillStyle = "rgba(10,10,10,.72)"; g2d.beginPath(); g2d.rect(0, 0, cw, ch); g2d.rect(r.x * cw, r.y * ch, r.w * cw, r.h * ch); g2d.fill("evenodd");

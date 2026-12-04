@@ -153,8 +153,72 @@ function brollIndexFile(dir) {
   }
   return null;
 }
+// ---------- deliverables: CODE-Vertical|Square|Landscape[-NoSubs]-vN.mp4 in Finals / Exports / Renders ----------
+function deliverableKey(name) {
+  if (/PREVIEW|RoughCut|ARoll|Dialogue/i.test(name)) return null;
+  const shape = /(Vertical|9x16)/i.test(name) ? "9x16" : /(Square|1x1)/i.test(name) ? "1x1" : /(Landscape|16x9)/i.test(name) ? "16x9" : null;
+  if (!shape) return null;
+  return `${shape}-${/no-?subs/i.test(name) ? "nosubs" : "subs"}`;
+}
+function deliverables(dir) {
+  const cells = {};
+  for (const sub of S.findSub(dir, ["Finals", "Exports", "Renders"])) for (const f of S.listDir(sub)) {
+    if (f.startsWith(".") || !S.VIDEO_EXT.has(path.extname(f).toLowerCase())) continue;
+    const k = deliverableKey(f); if (!k) continue;
+    const p = path.join(sub, f); let st; try { st = fs.statSync(p); } catch { continue; }
+    const v = S.versionOf(f);
+    (cells[k] ||= []).push({ id: S.idOf(p), name: f, sub: path.basename(sub), mtime: st.mtimeMs, size: st.size, v: v ? v.n : 0 });
+  }
+  for (const k in cells) cells[k].sort((a, b) => b.v - a.v || b.mtime - a.mtime);
+  return cells;
+}
+function rawAudio(dir, st) {
+  const files = audioFolderFiles(dir);
+  const exported = (st.audio && st.audio.exported) || [];
+  return files.find((f) => exported.includes(f.name)) || files.find((f) => !f.enhanced && /dialog|raw|vo|audio/i.test(f.name)) || files.find((f) => !f.enhanced) || null;
+}
 function projectExtras(dir, st) {
-  return { music: musicOptions(dir), audioFiles: audioFolderFiles(dir), broll: !!brollIndexFile(dir) };
+  const ra = rawAudio(dir, st);
+  return { music: musicOptions(dir), audioFiles: audioFolderFiles(dir), broll: !!brollIndexFile(dir), deliverables: deliverables(dir),
+    rawAudio: ra && { id: ra.id, name: ra.name, size: ra.size, mtime: ra.mtime }, delivLabels: DELIV };
+}
+
+// ---------- audio folder watcher: a new WAV (your Adobe Podcast export) marks the video "Audio ready" ----------
+const pendingWav = new Map();   // path → size seen last scan (wait until the copy has finished)
+function scanAudioFolders() {
+  let projects; try { projects = S.scanAll(true).projects; } catch { return; }
+  for (const dir of projects) {
+    const wavs = audioFolderFiles(dir).filter((f) => /\.wav$/i.test(f.name));
+    if (!wavs.length && !S.findSub(dir, ["Audio"]).length) continue;
+    const st = S.readProject(dir);
+    st.audio ||= {};
+    if (!Array.isArray(st.audio.known)) {   // first look at this project: everything already there is old news
+      if (!wavs.length) continue;
+      st.audio.known = wavs.map((f) => f.name);
+      S.writeProject(dir, st);
+      continue;
+    }
+    let changed = false;
+    for (const f of wavs) {
+      if (st.audio.known.includes(f.name)) continue;
+      if ((st.audio.exported || []).includes(f.name)) { st.audio.known.push(f.name); changed = true; continue; }
+      if (pendingWav.get(f.path) !== f.size) { pendingWav.set(f.path, f.size); continue; }   // still copying: check again next scan
+      pendingWav.delete(f.path);
+      st.audio.known.push(f.name);
+      st.audio.ready = { file: f.path, name: f.name, at: new Date().toISOString(), enhanced: f.enhanced };
+      S.pushInbox(st, "audio-ready", `Audio ready: ${f.name} landed in Audio/`, { file: f.path });
+      st.status = { state: "queued", note: "Audio ready", at: new Date().toISOString() };
+      console.log(`[${new Date().toISOString()}] audio ready: ${f.path}`);
+      changed = true;
+    }
+    if (changed) S.writeProject(dir, st);
+  }
+}
+let audioTimer = null;
+function startWatchers() {
+  const every = Number(S.CONFIG.audioScanSeconds || 15) * 1000;
+  setTimeout(scanAudioFolders, 3000);
+  audioTimer = setInterval(scanAudioFolders, every);
 }
 
 // ---------- grade pairs: before / reference for a still ----------
@@ -270,6 +334,5 @@ async function handle(req, res, url, ctx) {
   }
   return false;
 }
-function startWatchers() {}
 
-module.exports = { projectExtras, handle, startWatchers, delivLabel, DELIV, readSettings, makeSheet, transcribe, transcriberAvailable };
+module.exports = { projectExtras, handle, startWatchers, delivLabel, DELIV, readSettings, makeSheet, transcribe, transcriberAvailable, scanAudioFolders, deliverables, rawAudio, audioFolderFiles };

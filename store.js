@@ -162,9 +162,12 @@ function readProject(dir) {
   return st;
 }
 function writeProject(dir, st) {
-  st.dir = dir; st.updated = new Date().toISOString(); delete st.inferred;
+  st.dir = dir; st.updated = new Date().toISOString();
+  const out = { ...st };
+  if (st.inferred) out.stage = null;   // a guessed stage is never saved: only Approve / setStage / `cli.js stage` fix it
+  delete out.inferred;
   const f = projFile(dir);
-  fs.writeFileSync(f + ".tmp", JSON.stringify(st, null, 2));
+  fs.writeFileSync(f + ".tmp", JSON.stringify(out, null, 2));
   fs.renameSync(f + ".tmp", f);
 }
 function projectFiles() { return fs.readdirSync(PROJ).filter((f) => f.endsWith(".json")).map((f) => path.join(PROJ, f)); }

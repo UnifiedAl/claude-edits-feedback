@@ -40,13 +40,15 @@ function toMarkdown(fb, snapDir) {
 function framingText(f) {
   if (!f || !f.rect) return "";
   const r = f.rect, o = f.orig || {}, pct = (v) => (v * 100).toFixed(1) + "%";
-  const who = f.kind === "broll" ? `b-roll ${f.id}` : `take ${f.id ?? f.take ?? "?"}`;
+  const who = (f.kind === "broll" ? `b-roll ${f.id}` : `take ${f.id ?? f.take ?? "?"}`) + (f.target && f.target !== "9:16" ? ` · TARGET ${f.target}` : "");
   const src = f.src ? ` · ${path.basename(f.src)} ${f.srcW}x${f.srcH}` : "";
   let s = `FRAMING (${who}${src}): wanted box x ${pct(r.x)} y ${pct(r.y)} w ${pct(r.w)} h ${pct(r.h)}` +
     ` -> centre x ${f.cx?.toFixed(4)} · fy ${f.fy?.toFixed(4)} · zoom ${(f.zoom * 100).toFixed(1)}%` +
     (o.w ? ` (was centre x ${(o.x + o.w / 2).toFixed(4)} · zoom ${(f.origZoom * 100).toFixed(1)}%)` : "");
   if (f.kind === "broll") s += `\n   -> shots file columns: ${f.cx?.toFixed(4)} ${f.fy?.toFixed(4)} ${(f.shotZoom ?? f.zoom).toFixed(3)}` + (f.push && f.push !== 1 ? ` (push-in ${((f.push - 1) * 100).toFixed(1)}% taken out)` : "");
   else s += `\n   -> framing.txt: ${f.id ?? f.take}  ${f.cx?.toFixed(4)} 1.00 ${f.fy?.toFixed(4)}` + (Math.abs(f.zoom - f.origZoom) > 0.01 ? `  + zoom ${(f.zoom * 100).toFixed(1)}% (needs a per-span zoom in render_cut)` : "");
+  if (f.target && f.target !== "9:16") s += `\n   -> this box is for the ${f.target} version (centre x / fy / zoom relative to the full-height picture)`;
+  if (f.applyAll) s += `\n   -> APPLY TO EVERY A-ROLL TAKE (reviewer ticked "copy to all A-roll shots")`;
   return s;
 }
 module.exports = { frameOf, tc, where, rangeText, toMarkdown, framingText };

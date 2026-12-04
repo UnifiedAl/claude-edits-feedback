@@ -101,7 +101,7 @@ if (cmd === "list") {
   const dir = findProject(a[0]), st = S.readProject(dir);
   if (a[1]) {
     if (!S.STAGE_KEYS.includes(a[1]) && a[1] !== "done") { console.error("stages: " + S.STAGE_KEYS.join(" ") + " done"); process.exit(1); }
-    st.stage = a[1]; S.writeProject(dir, st); console.log(`${path.basename(dir)}: stage → ${stageLabel(a[1])}`);
+    st.stage = a[1]; delete st.inferred; S.writeProject(dir, st); console.log(`${path.basename(dir)}: stage → ${stageLabel(a[1])}`);
   } else {
     console.log(path.basename(dir));
     for (const [k, l] of S.STAGES) console.log(`  ${k === st.stage ? "▶" : st.stages[k] ? "✓" : " "} ${l}${st.stages[k] ? `  (approved ${st.stages[k].approved.slice(0, 16).replace("T", " ")} by ${st.stages[k].by})` : ""}`);

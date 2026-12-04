@@ -39,6 +39,7 @@
           <svg id="overlay" class="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
           <div class="fr-label" id="frLabel"></div>
           <div class="ab-label" id="abLabel"></div>
+          <div class="fr-guides" id="frGuides"></div>
           <div class="rec" id="rec">● Recording · release V</div>
           <div class="hint" id="hint">Click the picture to pin a spot · drag to draw a box</div>
           <div class="empty" id="empty">Choose a video from the list on the left</div>
@@ -71,6 +72,7 @@
         <div class="grp">
           <label class="fps">fps <input id="fps" type="number" min="1" max="120" value="25" /></label>
           <select id="rate" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          <select id="frTarget" title="Which shape you're framing for: 9:16, or the square / landscape versions" hidden><option value="">9:16</option><option value="1">1:1</option><option value="1.777778">16:9</option></select>
           <button id="bFraming" title="Framing: the whole shot (any camera shape) with the 9:16 crop box. Move or resize the box to show the framing you want (F)" hidden>▭ Framing</button>
           <button id="bMvr" title="Show the approved mockup and plan row for this moment next to the player (P)" hidden>▤ Plan</button>
           <button id="bAB" title="A/B: flip between this version and the previous one at the same frame (B)" hidden>A/B</button>
@@ -91,6 +93,7 @@
             <option>Text / captions</option><option>Graphics / animation</option><option>Colour</option>
             <option>Music</option><option>SFX</option><option>Dialogue audio</option><option>Transition</option>
           </select>
+          <label class="frall" id="frAllWrap" hidden title="Claude applies this framing to every A-roll shot, not just this take"><input type="checkbox" id="frAll" /> Copy to all A-roll shots</label>
           <span class="pinState" id="pinState">No pin</span>
           <button type="button" id="bClearPin" class="ghost">Clear pin</button>
         </div>
@@ -124,12 +127,15 @@
           <li><kbd>Home</kbd> <kbd>End</kbd> start / end</li>
           <li><kbd>I</kbd> <kbd>O</kbd> note start / end</li>
           <li><kbd>N</kbd> write a note here · <kbd>↵</kbd> save · <kbd>⇧↵</kbd> new line</li>
-          <li><kbd>Esc</kbd> clear pin and range</li>
+          <li><kbd>Esc</kbd> clear pin, framing box and range</li>
           <li><kbd>M</kbd> mute</li>
           <li><kbd>F</kbd> framing view (whole shot with the 9:16 box)</li>
           <li><kbd>B</kbd> A/B: flip to the previous version at the same frame</li>
           <li>Hold <kbd>V</kbd> voice note: speak, release, it's typed into the note box</li>
           <li><kbd>1</kbd>–<kbd>9</kbd> quick notes at the playhead (edit them in ⚙)</li>
+          <li><kbd>P</kbd> mockup vs render: the approved mockup and plan row for this moment</li>
+          <li>Framing view: pick <b>9:16 / 1:1 / 16:9</b> to frame the other versions, with subtitle and graphics guides</li>
+          <li>Stills: click to pin, drag to draw a box · grade bar: before/after slider, reference ⧉, nudges</li>
         </ul>
       </details>
     </aside>
@@ -144,5 +150,6 @@
   <script src="stills.js"></script>
   <script src="plan.js"></script>
   <script src="script.js"></script>
+  <script src="projtab.js"></script>
 </body>
 </html>
