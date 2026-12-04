@@ -220,6 +220,7 @@ async function handle(req, res, url, ctx) {
   if (p.startsWith("/api/voice/")) return streamFile(req, res, path.join(S.VOICE, path.basename(p)));
   if (p === "/api/sheet") {
     const file = S.pathFromId(q.get("id"));
+    await ctx.materialize(file);
     return send(res, 200, await makeSheet(file, Math.max(8, Math.min(200, Number(q.get("n")) || readSettings().sheetFrames))));
   }
   if (p === "/api/file") {   // any still / audio / video / plan inside the watched folders (companions included)
@@ -229,6 +230,7 @@ async function handle(req, res, url, ctx) {
   }
   if (p === "/api/plan") {
     const f = S.pathFromAnyId(q.get("id"), new Set([".md"]));
+    await ctx.materialize(f);
     const dir = S.projectDirOf(f);
     const st = dir ? S.readProject(dir) : { picks: {} };
     const lib = S.library();

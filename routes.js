@@ -174,7 +174,7 @@ function checkNote(file, b) {
 
 async function handle(req, res, url, ctx) {
   const { send } = ctx, q = url.searchParams, p = url.pathname;
-  if (p === "/api/probe") return send(res, 200, await probe(S.pathFromId(q.get("id"))));
+  if (p === "/api/probe") { const f = S.pathFromId(q.get("id")); await ctx.materialize(f); return send(res, 200, await probe(f)); }
   if (p === "/api/pulse") {
     const lib = S.library();
     const newest = lib.videos[0];

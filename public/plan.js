@@ -24,7 +24,7 @@ function parseRange(s) {
   return b > a ? [a, b] : null;
 }
 // stills named in a row: "mockup 3" → 3-*.png in the plan's mockups; explicit file names too. Old versions skipped.
-function mockupsFor(text, stills) {
+function mockupsFor(text, stills, allowGuess) {
   const live = stills.filter((s) => !/(^|\/)old/i.test(s.sub || ""));
   const out = [];
   const add = (s) => s && !out.includes(s) && out.push(s);
@@ -34,10 +34,18 @@ function mockupsFor(text, stills) {
     add((mk.length ? mk : live).filter((s) => new RegExp(`^(m_?)?0*${n}([-_ .]|$)`, "i").test(s.name)).sort((a, b) => (a.sub || "").length - (b.sub || "").length)[0]);
   }
   for (const m of text.matchAll(/[\w.-]+\.(?:png|jpe?g|webp)/gi)) add(live.find((s) => s.name.toLowerCase() === m[0].toLowerCase()));
+  if (!out.length && allowGuess) {   // no explicit reference: guess from the mockup's name ("m_hook.png" ↔ "hook box", "m_guar" ↔ "guarantee")
+    const low = text.toLowerCase().replace(/\bno\s+\w+/g, " ");
+    for (const s of live.filter((x) => /mock|plan/i.test(x.sub || ""))) {
+      const tok = s.name.toLowerCase().replace(/\.[a-z]+$/, "").replace(/^(m_|\d+[-_ ]*)/, "").split(/[-_ ]+/).filter((t) => t.length >= 3 && !/^(all|mockups?|old|v\d+)$/.test(t));
+      if (tok.length && tok.every((t) => new RegExp(`\\b${t}`).test(low))) add({ ...s, guess: true });
+    }
+  }
   return out;
 }
 function parsePlan(md, stills) {
   const lines = md.replace(/\r/g, "").split("\n");
+  const allowGuess = !/mock-?ups?\s*#?\s*\d+|[\w-]+\.(png|jpe?g|webp)\b/i.test(md);   // only for plans that never name their mockups
   const blocks = []; let heading = "", i = 0, rowN = 0;
   while (i < lines.length) {
     const l = lines[i];
@@ -51,7 +59,7 @@ function parsePlan(md, stills) {
       const rows = body.map((c) => {
         const text = c.join(" | ");
         const range = parseRange(c[timeCol]);
-        return { n: rowN++, cells: c, text, range, key: `row:${(c[timeCol] || "").replace(/\s+/g, "") || rowN}`, label: `${c[timeCol] || "row " + rowN}${c[1] ? " · " + c[1].replace(/\*\*/g, "").slice(0, 50) : ""}`, mockups: mockupsFor(text, stills), broll: /b-?roll/i.test(text) };
+        return { n: rowN++, cells: c, text, range, key: `row:${(c[timeCol] || "").replace(/\s+/g, "") || rowN}`, label: `${c[timeCol] || "row " + rowN}${c[1] ? " · " + c[1].replace(/\*\*/g, "").slice(0, 50) : ""}`, mockups: mockupsFor(text, stills, allowGuess), broll: /b-?roll/i.test(text) };
       });
       blocks.push({ t: "table", head, rows, heading });
       continue;
@@ -139,7 +147,7 @@ function renderPlan() {
             <button type="button" data-act="approve" class="${ok ? "on-ok" : ""}" title="${ok ? `Approved ${new Date(ok.approved).toLocaleString()}` : "Approve this row"}">${ok ? "✓ Approved" : "Approve"}</button>
             <button type="button" data-act="comment">Comment</button>
             ${r.broll ? `<button type="button" data-act="broll" title="Pick a different b-roll clip for this row">⇄ B-roll</button>` : ""}
-          </div>${r.mockups.length ? `<div class="mk-thumbs">${r.mockups.map((m) => `<img src="/api/file?id=${m.id}" data-still="${m.id}" title="${esc(m.sub + "/" + m.name)}: click to review it">`).join("")}</div>` : ""}</td></tr>`;
+          </div>${r.mockups.length ? `<div class="mk-thumbs">${r.mockups.map((m) => `<img src="/api/file?id=${m.id}" data-still="${m.id}" title="${esc(m.sub + "/" + m.name)}${m.guess ? " (matched by name: a guess)" : ""}: click to review it">`).join("")}</div>` : ""}</td></tr>`;
         if (rn.length) html += `<tr class="row-notes"><td colspan="${b.head.length + 1}">${rn.map((n) => `<div class="row-note">${n.status === "resolved" ? "✓ " : ""}${esc(n.text)} <span class="muted">· ${esc(n.author || "")} #${n.id}</span>${n.reply ? `<div class="reply"><b>Claude:</b> ${esc(n.reply)}</div>` : ""}</div>`).join("")}</td></tr>`;
       }
       html += `</tbody></table>`;

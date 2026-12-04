@@ -28,9 +28,31 @@ function readBody(req, limit = 40e6) {
     req.on("error", reject);
   });
 }
-function streamFile(req, res, file, type, extra = {}) {
+// iCloud "Optimise Mac Storage" can leave Desktop files as dataless placeholders. A process started by launchd
+// isn't allowed to pull them down by reading (EDEADLK, errno 11), so ask iCloud to download it and wait.
+function readable(file) {
+  return new Promise((resolve) => {
+    fs.open(file, "r", (e, fd) => {
+      if (e) return resolve(e);
+      fs.read(fd, Buffer.alloc(1), 0, 1, 0, (e2) => { fs.close(fd, () => {}); resolve(e2 || null); });
+    });
+  });
+}
+const isDataless = (e) => e && (e.errno === -11 || e.errno === 11 || e.code === "EDEADLK" || /system error -11/.test(e.message));
+async function materialize(file) {
+  let e = await readable(file);
+  if (!isDataless(e)) return e;
+  console.log(`[${new Date().toISOString()}] iCloud placeholder, downloading: ${file}`);
+  require("child_process").execFile("/usr/bin/brctl", ["download", file], () => {});
+  for (let i = 0; i < 120 && isDataless(e); i++) { await new Promise((r) => setTimeout(r, 500)); e = await readable(file); }
+  return e;
+}
+async function streamFile(req, res, file, type, extra = {}) {
   let st;
   try { st = fs.statSync(file); } catch { return send(res, 404, { error: "not found" }); }
+  const bad = await materialize(file);
+  if (bad) return send(res, isDataless(bad) ? 503 : 500, { error: isDataless(bad) ? "Still downloading from iCloud: try again in a moment" : String(bad.message) });
+  try { st = fs.statSync(file); } catch {}
   type = type || MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
   const range = req.headers.range;
   if (range) {
@@ -41,13 +63,19 @@ function streamFile(req, res, file, type, extra = {}) {
     if (!m || start >= st.size) { res.writeHead(416, { "Content-Range": `bytes */${st.size}` }); return res.end(); }
     end = Math.min(end, st.size - 1);
     res.writeHead(206, { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1, "Cache-Control": "no-store", ...extra });
-    fs.createReadStream(file, { start, end }).pipe(res);
+    pipeSafe(fs.createReadStream(file, { start, end }), res);
   } else {
     res.writeHead(200, { "Content-Type": type, "Accept-Ranges": "bytes", "Content-Length": st.size, "Cache-Control": "no-store", ...extra });
-    fs.createReadStream(file).pipe(res);
+    pipeSafe(fs.createReadStream(file), res);
   }
 }
-const ctx = { send, readBody, streamFile, PORT, STARTED, VERSION };
+// a read error mid-stream must never take the server down
+function pipeSafe(rs, res) {
+  rs.on("error", (e) => { console.log(`[${new Date().toISOString()}] read error: ${e.message}`); res.destroy(); });
+  res.on("close", () => rs.destroy());
+  rs.pipe(res);
+}
+const ctx = { send, readBody, streamFile, materialize, PORT, STARTED, VERSION };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -64,6 +92,7 @@ const server = http.createServer(async (req, res) => {
       const file = S.pathFromId(url.searchParams.get("id"));
       const base = path.join(path.dirname(file), ".framing", path.basename(file, path.extname(file)));
       if (p === "/api/framing-video") return streamFile(req, res, base + ".mp4", "video/mp4");
+      if (fs.existsSync(base + ".json")) await materialize(base + ".json");
       try { return send(res, 200, JSON.parse(fs.readFileSync(base + ".json", "utf8"))); }
       catch { return send(res, 200, { none: true }); }
     }
@@ -98,6 +127,9 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) return send(res, 400, { error: String(e.message || e) });
   }
 });
+// last line of defence: log and keep serving (launchd restarts us if we do die)
+process.on("uncaughtException", (e) => console.log(`[${new Date().toISOString()}] uncaught: ${e && e.stack || e}`));
+process.on("unhandledRejection", (e) => console.log(`[${new Date().toISOString()}] unhandled rejection: ${e && e.stack || e}`));
 // Never run two copies: if the port is taken, exit quietly (exit 0 so launchd does not restart us).
 server.on("error", (e) => {
   if (e.code === "EADDRINUSE") { console.log(`[${new Date().toISOString()}] port ${PORT} already in use: another copy is running, exiting.`); process.exit(0); }
