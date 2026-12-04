@@ -14,6 +14,7 @@
   <header class="top">
     <div class="brand"><span class="logo">▶</span> Claude Edits Feedback</div>
     <div class="now" id="nowTitle">Pick a video</div>
+    <button id="bBell" class="ghost bell" title="Desktop alerts when a new version is ready">🔕</button>
     <div class="srv" id="srvStatus" title="Server status"><i></i><span>Connecting…</span></div>
     <label class="who">Your name <input id="author" placeholder="Name" maxlength="40" /></label>
   </header>
@@ -28,11 +29,13 @@
     </aside>
 
     <section class="stage">
+      <div class="projbar" id="projbar" hidden></div>
       <div class="player-wrap" id="playerWrap">
         <div class="player" id="player">
           <video id="video" preload="auto" playsinline></video>
           <svg id="overlay" class="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
           <div class="fr-label" id="frLabel"></div>
+          <div class="ab-label" id="abLabel"></div>
           <div class="hint" id="hint">Click the picture to pin a spot · drag to draw a box</div>
           <div class="empty" id="empty">Choose a video from the list on the left</div>
         </div>
@@ -60,6 +63,7 @@
           <label class="fps">fps <input id="fps" type="number" min="1" max="120" value="25" /></label>
           <select id="rate" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
           <button id="bFraming" title="Framing: the whole shot (any camera shape) with the 9:16 crop box. Move or resize the box to show the framing you want (F)" hidden>▭ Framing</button>
+          <button id="bAB" title="A/B: flip between this version and the previous one at the same frame (B)" hidden>A/B</button>
           <button id="bLoop" title="Loop the marked range">⟲ range</button>
           <button id="bMute" title="Mute (M)">🔊</button>
         </div>
@@ -96,6 +100,7 @@
           <button data-f="open" class="on">Open</button><button data-f="resolved">Resolved</button><button data-f="all">All</button>
         </div>
       </div>
+      <div id="carry" class="carry" hidden></div>
       <div id="noteList" class="note-list"></div>
       <details class="keys">
         <summary>Keyboard shortcuts</summary>
@@ -113,7 +118,8 @@
     </aside>
   </main>
   <div class="toast" id="toast"></div>
-  <script src="app.js"></script>
   <script src="shell.js"></script>
+  <script src="app.js"></script>
+  <script src="project.js"></script>
 </body>
 </html>

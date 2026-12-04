@@ -3,7 +3,8 @@
 const path = require("path");
 const frameOf = (sec, fps) => Math.floor(sec * fps + 1e-3);
 function tc(sec, fps) {
-  const f = frameOf(sec, fps), ff = f % fps, s = Math.floor(f / fps);
+  const nom = Math.round(fps) || 25;   // 29.97 → 30 for the mm:ss:ff display
+  const f = frameOf(sec, fps), ff = f % nom, s = Math.floor(f / nom);
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}:${String(ff).padStart(2, "0")}`;
 }
 const pct = (v) => `${Math.round(v * 100)}%`;

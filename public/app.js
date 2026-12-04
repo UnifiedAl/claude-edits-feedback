@@ -14,7 +14,7 @@ const frameOf = (t) => Math.floor(t * fpsNow() + 1e-3);
 const timeOfFrame = (f) => (f + 0.5) / fpsNow(); // mid-frame so the decoder lands on the right frame
 const totalFrames = () => (isFinite(video.duration) ? Math.round(video.duration * fpsNow()) : 0);
 function tc(t) {
-  const fps = fpsNow(), f = frameOf(t), ff = f % fps, s = Math.floor(f / fps);
+  const fps = Math.round(fpsNow()) || 25, f = frameOf(t), ff = f % fps, s = Math.floor(f / fps);   // 29.97 shows as 30
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}:${String(ff).padStart(2, "0")}`;
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -25,28 +25,52 @@ async function api(url, opts) { const r = await fetch(url, opts); const j = awai
 // ---------- library ----------
 async function loadLibrary() {
   const j = await api("/api/library");
-  S.lib = j.videos;
+  S.lib = j.videos; S.libStills = j.stills || []; S.libPlans = j.plans || []; S.libProjects = j.projects || [];
   renderLibrary();
+}
+// Grouped by project (one video job), newest project first; each project shows its status badge and stage.
+function libItemHtml(v) {
+  const icon = v.kind === "image" ? "🖼 " : v.kind === "plan" ? "📝 " : "";
+  return `
+    <div class="lib-item ${S.cur && S.cur.id === v.id ? "sel" : ""}" data-id="${v.id}" data-kind="${v.kind || "video"}">
+      <div class="nm">${icon}${esc(v.name)}</div>
+      <div class="meta">${v.sub ? `<span class="sub">${esc(v.sub)}</span>` : ""}<span>${new Date(v.mtime).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>${v.kind === "video" || !v.kind ? `<span>${(v.size / 1e6).toFixed(1)} MB</span>` : ""}${v.open ? `<span class="badge">${v.open} open</span>` : v.notes ? `<span>${v.notes} notes</span>` : ""}</div>
+    </div>`;
 }
 function renderLibrary() {
   const q = $("#libSearch").value.trim().toLowerCase();
-  const groups = {};
-  for (const v of S.lib) {
+  const groups = new Map();
+  const all = S.lib.concat(S.libPlans || [], S.libStills || []);
+  for (const v of all) {
     if (q && !(v.name + " " + v.folder).toLowerCase().includes(q)) continue;
-    (groups[v.folder || "/"] ||= []).push(v);
+    const key = v.project || v.folder || "/";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(v);
   }
-  const html = Object.entries(groups).map(([g, vs]) => `<div class="lib-group">${esc(g)}</div>` + vs.map((v) => `
-    <div class="lib-item ${S.cur && S.cur.id === v.id ? "sel" : ""}" data-id="${v.id}">
-      <div class="nm">${esc(v.name)}</div>
-      <div class="meta"><span>${new Date(v.mtime).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span><span>${(v.size / 1e6).toFixed(1)} MB</span>${v.open ? `<span class="badge">${v.open} open</span>` : v.notes ? `<span>${v.notes} notes</span>` : ""}</div>
-    </div>`).join("")).join("");
+  const projOf = (k) => (S.libProjects || []).find((p) => p.dir === k);
+  const html = [...groups.entries()].map(([g, vs]) => {
+    const pj = projOf(g);
+    const vids = vs.filter((v) => (v.kind || "video") === "video"), plans = vs.filter((v) => v.kind === "plan"), stills = vs.filter((v) => v.kind === "image");
+    const open = S.libOpen && S.libOpen.has(g);
+    const title = pj ? pj.folder : (vs[0].folder || g);
+    return `<div class="lib-group" data-proj="${esc(g)}" title="${esc(g)}"><span class="lg-name">${esc(title)}</span>${pj ? window.projBadges ? projBadges(pj) : "" : ""}</div>` +
+      vids.map(libItemHtml).join("") + plans.map(libItemHtml).join("") +
+      (stills.length ? `<div class="lib-stills ${open || q ? "open" : ""}" data-proj="${esc(g)}"><div class="ls-head">🖼 Stills (${stills.length}) <span>${open || q ? "▾" : "▸"}</span></div>${open || q ? stills.map(libItemHtml).join("") : ""}</div>` : "");
+  }).join("");
   $("#libList").innerHTML = html || `<div class="none">No videos found in the watched folders.</div>`;
 }
-$("#libList").addEventListener("click", (e) => { const it = e.target.closest(".lib-item"); if (it) openVideo(it.dataset.id); });
+$("#libList").addEventListener("click", (e) => {
+  const sh = e.target.closest(".ls-head");
+  if (sh) { const k = sh.parentElement.dataset.proj; S.libOpen ||= new Set(); S.libOpen.has(k) ? S.libOpen.delete(k) : S.libOpen.add(k); return renderLibrary(); }
+  const it = e.target.closest(".lib-item"); if (!it) return;
+  if (it.dataset.kind && it.dataset.kind !== "video" && window.openItem) return openItem(it.dataset.id, it.dataset.kind);
+  openVideo(it.dataset.id);
+});
 $("#libSearch").addEventListener("input", renderLibrary);
 $("#libRefresh").addEventListener("click", async () => { await loadLibrary(); toast("Library rescanned"); });
 
 async function openVideo(id, frame) {
+  if (window.leaveItem) leaveItem();   // back from a still / plan view
   const v = S.lib.find((x) => x.id === id) || { id, name: "video" };
   S.cur = v; S.pin = null; S.outT = null; S.inT = 0; S.inSet = false; S.editId = null; S.selId = null;
   S.frMode = false; S.frEdit = null; S.fr = null; document.body.classList.remove("framing"); $("#bFraming").classList.remove("on");
@@ -54,9 +78,18 @@ async function openVideo(id, frame) {
   $("#nowTitle").textContent = v.folder ? `${v.folder} / ${v.name}` : v.name;
   video.src = `/api/video?id=${encodeURIComponent(id)}`;
   history.replaceState(null, "", `?v=${encodeURIComponent(id)}`);
-  await Promise.all([loadFeedback(), loadFraming()]);
+  await Promise.all([loadFeedback(), loadFraming(), probeFps()]);
   video.addEventListener("loadedmetadata", () => { fit(); seekFrame(frame ?? 0); }, { once: true });
   renderLibrary(); resetComposer();
+  Hooks.emit("open", v);
+}
+// fps from the file itself (ffprobe on the server); falls back to the saved value / 25
+async function probeFps() {
+  try {
+    const p = await api(`/api/probe?id=${encodeURIComponent(S.cur.id)}`);
+    if (p.source === "ffprobe" && p.fps) { S.fps = p.fps; $("#fps").value = p.fps; $("#fps").title = `Detected from the file (ffprobe): ${p.fps} fps`; }
+    else $("#fps").title = "Couldn't read the fps from the file: using " + S.fps;
+  } catch {}
 }
 async function loadFeedback() {
   if (!S.cur) return;
@@ -64,6 +97,7 @@ async function loadFeedback() {
   S.fb = fb;
   if (fb.fps) { S.fps = fb.fps; $("#fps").value = fb.fps; }
   renderNotes(); renderMarkers(); renderOverlay();
+  Hooks.emit("feedback", fb);
 }
 
 // ---------- player sizing ----------
@@ -106,6 +140,7 @@ function updateTime() {
   if (S.loop && S.outT != null && !video.paused && t >= S.outT) video.currentTime = timeOfFrame(frameOf(S.inT));
   if (!S.editId && !S.inSet && frameOf(S.inT) !== frameOf(t)) { S.inT = t; $("#inTc").textContent = tc(t); }
   renderOverlay();
+  Hooks.emit("time", t);
 }
 // accurate per-frame updates while playing
 function onFrame() { updateTime(); if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(onFrame); }
@@ -381,6 +416,7 @@ $("#composer").addEventListener("submit", async (e) => {
   if (!S.cur) return toast("Pick a video first");
   const text = $("#text").value.trim();
   if (!text) { $("#text").focus(); return toast("Write the note first"); }
+  if (window.beforeSave) await beforeSave();
   if (!S.editId && !S.inSet) S.inT = video.currentTime;   // no Start pressed: the note goes where the video is paused
   const existing = S.editId ? S.fb.notes.find((n) => n.id === S.editId) : null;
   const note = {
@@ -414,6 +450,7 @@ function renderNotes() {
       <div class="note-top"><span class="chip">${range}</span><span class="cat">${esc(n.category || "General")}</span>${n.pin ? `<span class="pinIcon" title="Has a pin">● ${n.pin.w ? "box" : "pin"}</span>` : ""}${n.framing ? `<span class="pinIcon fr" title="Has a framing box">▭ framing</span>` : ""}<span class="nid">#${n.id}</span></div>
       <div class="note-text">${esc(n.text)}</div>
       <div class="note-meta">${esc(n.author || "")} · ${new Date(n.updated || n.created).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}${n.status === "resolved" ? " · resolved" : ""}</div>
+      ${window.noteExtraHtml ? noteExtraHtml(n) : ""}
       ${n.reply ? `<div class="reply"><b>Claude:</b> ${esc(n.reply)}</div>` : ""}
       <div class="note-actions">
         <button data-act="edit">Edit</button>
@@ -422,6 +459,7 @@ function renderNotes() {
       </div>
     </div>`;
   }).join("") : `<div class="none">${S.cur ? (S.filter === "open" ? "No open notes. Click the picture or press N to add one." : "Nothing here.") : "Open a video to see its notes."}</div>`;
+  Hooks.emit("notes-rendered", S.fb);
 }
 $("#filter").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -455,14 +493,14 @@ function selectNote(id) {
   S.selId = id; seekFrame(frameOf(n.time)); renderNotes(); renderMarkers();
   document.querySelector(`.note[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
 }
-async function refreshLibraryCounts() { try { const j = await api("/api/library"); S.lib = j.videos; renderLibrary(); } catch {} }
+async function refreshLibraryCounts() { try { await loadLibrary(); } catch {} }
 
 // pick up replies / status changes Claude writes to disk
 setInterval(async () => {
   if (!S.cur || document.activeElement === $("#text") || S.editId) return;
   try {
     const fb = await api(`/api/feedback?id=${encodeURIComponent(S.cur.id)}`);
-    if (JSON.stringify(fb.notes) !== JSON.stringify(S.fb.notes)) { S.fb = fb; renderNotes(); renderMarkers(); renderOverlay(); }
+    if (JSON.stringify(fb.notes) !== JSON.stringify(S.fb.notes)) { S.fb = fb; renderNotes(); renderMarkers(); renderOverlay(); Hooks.emit("feedback", fb); }
   } catch {}
 }, 5000);
 
@@ -476,6 +514,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") document.activeElement.blur();
     return;
   }
+  if (window.keyHooks && keyHooks.some((h) => h(e))) return;   // feature files (A/B, quick notes, voice …)
   if (!S.cur) return;
   const k = e.key;
   if (k === " ") { e.preventDefault(); togglePlay(); }
