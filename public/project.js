@@ -217,4 +217,8 @@ window.noteExtraHtml = (n) => {
 };
 
 Hooks.on("open", (v) => { loadProject(v.id); loadPrevious(v); });
+Hooks.on("open-item", (v) => {   // a still or a plan: same project bar, no versions to compare
+  loadProject(v.id);
+  P.prev = null; P.ab = false; $("#bAB").hidden = true; $("#abLabel").style.display = "none"; renderCarry();
+});
 Hooks.on("feedback", () => renderProjbar());

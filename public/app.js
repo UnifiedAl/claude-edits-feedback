@@ -102,9 +102,12 @@ async function loadFeedback() {
 
 // ---------- player sizing ----------
 function fit() {
-  const vw = video.videoWidth || 1080, vh = video.videoHeight || 1920;
-  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const md = window.mediaDims ? mediaDims() : null;   // a still image instead of the video
+  const vw = (md && md.w) || video.videoWidth || 1080, vh = (md && md.h) || video.videoHeight || 1920;
+  const area = window.fitArea ? fitArea() : null;    // e.g. room left for a side-by-side reference still
+  const W = area ? area.W : wrap.clientWidth, H = wrap.clientHeight;
   const s = Math.min(W / vw, H / vh);
+  player.style.left = area ? area.cx + "px" : "";
   player.style.width = Math.floor(vw * s) + "px";
   player.style.height = Math.floor(vh * s) + "px";
   player.style.aspectRatio = "auto";
@@ -398,10 +401,12 @@ $("#bCancel").onclick = resetComposer;
 
 function snapshot(pin) {
   try {
-    const sc = 0.5, c = document.createElement("canvas");
-    c.width = Math.round(video.videoWidth * sc); c.height = Math.round(video.videoHeight * sc);
+    const still = window.Still && Still.active() ? $("#still") : null;
+    const sw = still ? still.naturalWidth : video.videoWidth, sh = still ? still.naturalHeight : video.videoHeight;
+    const sc = still ? Math.min(1, 1600 / Math.max(sw, sh)) : 0.5, c = document.createElement("canvas");
+    c.width = Math.round(sw * sc); c.height = Math.round(sh * sc);
     const g = c.getContext("2d");
-    g.drawImage(video, 0, 0, c.width, c.height);
+    g.drawImage(still || video, 0, 0, c.width, c.height);
     if (S.frMode && S.frEdit) drawFramingSnapshot(g, c.width, c.height);
     else if (pin) {
       g.lineWidth = 5; g.strokeStyle = "#ff4d4d"; g.fillStyle = "rgba(255,77,77,.18)";
@@ -447,7 +452,7 @@ function renderNotes() {
   const open = all.filter((n) => n.status !== "resolved").length;
   $("#noteCount").textContent = all.length ? `· ${open} open / ${all.length}` : "";
   $("#noteList").innerHTML = list.length ? list.map((n) => {
-    const range = n.end != null && n.end > n.time ? `${tc(n.time)} → ${tc(n.end)}` : tc(n.time);
+    const range = n.still ? "still" : n.row != null ? `plan row ${n.row + 1}` : n.end != null && n.end > n.time ? `${tc(n.time)} → ${tc(n.end)}` : tc(n.time);
     return `<div class="note ${n.status === "resolved" ? "resolved" : ""} ${S.selId === n.id ? "sel" : ""}" data-id="${n.id}">
       <div class="note-top"><span class="chip">${range}</span><span class="cat">${esc(n.category || "General")}</span>${n.pin ? `<span class="pinIcon" title="Has a pin">● ${n.pin.w ? "box" : "pin"}</span>` : ""}${n.framing ? `<span class="pinIcon fr" title="Has a framing box">▭ framing</span>` : ""}<span class="nid">#${n.id}</span></div>
       <div class="note-text">${esc(n.text)}</div>
@@ -492,7 +497,8 @@ $("#noteList").addEventListener("click", async (e) => {
 function selectNote(id) {
   const n = S.fb.notes.find((x) => x.id === id); if (!n) return;
   if (n.framing && S.fr && !S.frMode) setFramingMode(true, frameOf(n.time));
-  S.selId = id; seekFrame(frameOf(n.time)); renderNotes(); renderMarkers();
+  S.selId = id; if (!(window.Still && Still.active()) && !(window.PlanView && PlanView.active())) seekFrame(frameOf(n.time)); renderNotes(); renderMarkers(); renderOverlay();
+  Hooks.emit("select", n);
   document.querySelector(`.note[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
 }
 async function refreshLibraryCounts() { try { await loadLibrary(); } catch {} }
@@ -540,5 +546,6 @@ $("#author").addEventListener("change", (e) => store.set("cef-author", e.target.
 (async () => {
   await loadLibrary();
   const q = new URLSearchParams(location.search);
-  if (q.get("v")) openVideo(q.get("v"), q.get("f") ? Number(q.get("f")) : 0);
+  if (q.get("v") && q.get("k") && window.openItem) openItem(q.get("v"), q.get("k"));
+  else if (q.get("v")) openVideo(q.get("v"), q.get("f") ? Number(q.get("f")) : 0);
 })();

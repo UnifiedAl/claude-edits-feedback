@@ -74,7 +74,7 @@ function scan(dir, depth, out) {
     const ext = path.extname(e.name).toLowerCase();
     let kind = null;
     if (VIDEO_EXT.has(ext) && inFolderList(p, CONFIG.onlyInFolders)) kind = "video";
-    else if (IMAGE_EXT.has(ext) && inFolderList(p, IMAGE_FOLDERS)) kind = "image";
+    else if (IMAGE_EXT.has(ext) && inFolderList(p, IMAGE_FOLDERS) && !/[-_ ]before$/i.test(path.basename(e.name, ext)) && !/(^|\/)before\//i.test(p)) kind = "image";
     else if (ext === ".md" && /^plan/i.test(e.name)) kind = "plan";
     if (!kind) continue;
     try { const st = fs.statSync(p); out.files.push({ path: p, size: st.size, mtime: st.mtimeMs, kind }); } catch {}

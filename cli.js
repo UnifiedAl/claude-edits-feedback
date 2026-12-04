@@ -63,7 +63,7 @@ const ago = (iso) => { const s = (Date.now() - Date.parse(iso)) / 1000; return s
 function printNote(n, r, kind) {
   const rg = rangeText(n, r);
   const pin = n.pin ? ` [${where(n.pin)}]` : "";
-  const when = kind === "image" ? "still" : kind === "plan" ? (n.row != null ? `plan row ${n.row}` : "plan") : `${rg.tc} (${rg.frames})`;
+  const when = kind === "image" ? "still" : kind === "plan" ? (n.row != null ? `plan row ${n.row + 1}` : "plan") : `${rg.tc} (${rg.frames})`;
   const bits = [];
   if (n.tag) bits.push(n.tag + (n.pending ? " (NOT CHECKED YET: wait for the reviewer)" : ""));
   if (n.quick) bits.push("quick");

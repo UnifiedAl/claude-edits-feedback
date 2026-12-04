@@ -33,15 +33,23 @@
       <div class="player-wrap" id="playerWrap">
         <div class="player" id="player">
           <video id="video" preload="auto" playsinline></video>
+          <img id="still" class="still" alt="" hidden />
+          <img id="stillBefore" class="still before" alt="" hidden />
+          <div class="ba-tag ba-b" id="baB" hidden>Before</div><div class="ba-tag ba-a" id="baA" hidden>After</div>
           <svg id="overlay" class="overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
           <div class="fr-label" id="frLabel"></div>
           <div class="ab-label" id="abLabel"></div>
           <div class="rec" id="rec">● Recording · release V</div>
           <div class="hint" id="hint">Click the picture to pin a spot · drag to draw a box</div>
           <div class="empty" id="empty">Choose a video from the list on the left</div>
+          <div class="ba-handle" id="baHandle" hidden><i></i></div>
         </div>
+        <div class="refpane" id="refPane" hidden><img id="refImg" alt="" /><span class="ref-label" id="refLabel">Reference</span></div>
+        <div class="mvr" id="mvr" hidden></div>
       </div>
 
+      <div class="gradebar" id="gradebar" hidden></div>
+      <div class="planview" id="planView" hidden></div>
       <div class="scrub" id="scrub">
         <div class="scrub-track"><div class="scrub-range" id="scrubRange"></div><div class="scrub-fill" id="scrubFill"></div></div>
         <div class="scrub-markers" id="scrubMarkers"></div>
@@ -64,6 +72,7 @@
           <label class="fps">fps <input id="fps" type="number" min="1" max="120" value="25" /></label>
           <select id="rate" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
           <button id="bFraming" title="Framing: the whole shot (any camera shape) with the 9:16 crop box. Move or resize the box to show the framing you want (F)" hidden>▭ Framing</button>
+          <button id="bMvr" title="Show the approved mockup and plan row for this moment next to the player (P)" hidden>▤ Plan</button>
           <button id="bAB" title="A/B: flip between this version and the previous one at the same frame (B)" hidden>A/B</button>
           <button id="bLoop" title="Loop the marked range">⟲ range</button>
           <button id="bMute" title="Mute (M)">🔊</button>
@@ -132,5 +141,7 @@
   <script src="project.js"></script>
   <script src="quick.js"></script>
   <script src="sheet.js"></script>
+  <script src="stills.js"></script>
+  <script src="plan.js"></script>
 </body>
 </html>

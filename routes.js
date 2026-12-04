@@ -149,6 +149,7 @@ function projectAction(dir, b) {
     }
     case "pick": {   // option pickers: hook boxes, music, takes, b-roll …
       if (!b.key) throw new Error("no key");
+      st.inbox = st.inbox.filter((x) => !(x.type === "pick" && !x.done && x.data && x.data.key === b.key));   // a new pick replaces the last one
       st.picks[b.key] = { choice: b.choice, label: b.label || b.choice, kind: b.kind || "option", group: b.group || b.key, at: now, by, ...(b.data ? { data: b.data } : {}) };
       S.pushInbox(st, "pick", `PICK ${b.group || b.key}: ${b.label || b.choice}`, { key: b.key });
       break;

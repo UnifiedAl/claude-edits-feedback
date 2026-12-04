@@ -114,8 +114,90 @@ function makeSheet(file, n) {
   return job;
 }
 
+// ---------- project files the app needs (music options, audio, companions) ----------
+function walk(dir, depth, fn) {
+  if (depth < 0) return;
+  for (const e of (() => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } })()) {
+    if (e.name.startsWith(".")) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, depth - 1, fn); else fn(p, e.name);
+  }
+}
+const MUSIC_DIR_RE = /music|audition/i;
+function musicOptions(dir) {
+  const out = [];
+  walk(dir, 3, (p, name) => {
+    const ext = path.extname(name).toLowerCase();
+    if (!(S.AUDIO_EXT.has(ext) || S.VIDEO_EXT.has(ext))) return;
+    if (!path.relative(dir, path.dirname(p)).split(path.sep).some((x) => MUSIC_DIR_RE.test(x))) return;
+    const from = /\(from\s*([\d.]+)\s*s\)/i.exec(name);
+    out.push({ id: S.idOf(p), name, folder: path.relative(dir, path.dirname(p)), offset: from ? Number(from[1]) : 0, premixed: S.VIDEO_EXT.has(ext) });
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+function audioFolderFiles(dir) {
+  const out = [];
+  for (const sub of S.findSub(dir, ["Audio"])) for (const f of S.listDir(sub)) {
+    if (f.startsWith(".") || !S.AUDIO_EXT.has(path.extname(f).toLowerCase())) continue;
+    const p = path.join(sub, f); let st; try { st = fs.statSync(p); } catch { continue; }
+    out.push({ id: S.idOf(p), name: f, path: p, size: st.size, mtime: st.mtimeMs, enhanced: isEnhanced(f) });
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+// Adobe Podcast output vs the raw export (raw = what `cli.js audio-exported` recorded, or no "enhanced" marker)
+const isEnhanced = (f) => /esv\d|enhanced|adobe|podcast/i.test(f);
+function brollIndexFile(dir) {
+  for (const sub of S.findSub(dir, ["Previews", "Plan", "Plan mockups"])) {
+    const f = path.join(sub, ".broll", "index.json");
+    if (fs.existsSync(f)) return f;
+  }
+  return null;
+}
 function projectExtras(dir, st) {
-  return {};
+  return { music: musicOptions(dir), audioFiles: audioFolderFiles(dir), broll: !!brollIndexFile(dir) };
+}
+
+// ---------- grade pairs: before / reference for a still ----------
+function gradePair(file) {
+  const d = path.dirname(file), ext = path.extname(file), stem = path.basename(file, ext);
+  const out = { before: null, reference: null, source: null };
+  const comp = path.join(d, ".grade", stem + ".json");
+  if (fs.existsSync(comp)) {
+    try {
+      const j = JSON.parse(fs.readFileSync(comp, "utf8"));
+      const res = (x) => (x ? (path.isAbsolute(x) ? x : path.resolve(path.dirname(comp), x)) : null);
+      out.before = res(j.before); out.reference = res(j.reference); out.source = "companion"; out.label = j.label || null;
+    } catch {}
+  }
+  if (!out.before) {
+    const cands = [];
+    for (const e of [ext, ".png", ".jpg", ".jpeg"]) for (const sep of ["-", "_", " "]) cands.push(path.join(d, `${stem}${sep}before${e}`));
+    for (const sub of ["before", "Before", "BEFORE"]) cands.push(path.join(d, sub, path.basename(file)));
+    out.before = cands.find((c) => fs.existsSync(c)) || null;
+    if (out.before) out.source ||= "name";
+  }
+  for (const k of ["before", "reference"]) if (out[k] && !(S.insideRoots(out[k]) && fs.existsSync(out[k]))) out[k] = null;
+  return { before: out.before && S.idOf(out.before), beforeName: out.before && path.basename(out.before), reference: out.reference && S.idOf(out.reference), referenceName: out.reference && path.basename(out.reference), source: out.source, label: out.label || null };
+}
+
+// ---------- plan rows (approve / comment) ----------
+function planRow(file, b) {
+  const fb = S.readFeedback(file);
+  fb.rows ||= {};
+  const key = String(b.key);
+  if (b.approved) fb.rows[key] = { approved: new Date().toISOString(), by: b.by || "Reviewer", label: b.label || key, row: b.row };
+  else delete fb.rows[key];
+  S.writeFeedback(file, fb);
+  const dir = S.projectDirOf(file);
+  if (dir) {   // one rolling inbox item per plan, so `next` shows the latest count
+    const st = S.readProject(dir);
+    const n = Object.keys(fb.rows).length;
+    const text = `Plan rows approved in ${path.basename(file)}: ${n}${b.total ? ` of ${b.total}` : ""}` + (b.approved ? ` (latest: ${b.label || key})` : "");
+    const it = st.inbox.find((x) => x.type === "plan" && !x.done && x.data && x.data.file === file);
+    if (it) { it.text = text; it.at = new Date().toISOString(); } else S.pushInbox(st, "plan", text, { file });
+    S.writeProject(dir, st);
+  }
+  return fb;
 }
 
 async function handle(req, res, url, ctx) {
@@ -139,6 +221,35 @@ async function handle(req, res, url, ctx) {
   if (p === "/api/sheet") {
     const file = S.pathFromId(q.get("id"));
     return send(res, 200, await makeSheet(file, Math.max(8, Math.min(200, Number(q.get("n")) || readSettings().sheetFrames))));
+  }
+  if (p === "/api/file") {   // any still / audio / video / plan inside the watched folders (companions included)
+    const f = S.pathFromAnyId(q.get("id"), new Set([...S.IMAGE_EXT, ...S.AUDIO_EXT, ...S.VIDEO_EXT, ".md", ".json"]));
+    const extra = q.get("dl") ? { "Content-Disposition": `attachment; filename="${path.basename(f).replace(/"/g, "")}"` } : {};
+    return streamFile(req, res, f, null, extra);
+  }
+  if (p === "/api/plan") {
+    const f = S.pathFromAnyId(q.get("id"), new Set([".md"]));
+    const dir = S.projectDirOf(f);
+    const st = dir ? S.readProject(dir) : { picks: {} };
+    const lib = S.library();
+    const stills = lib.stills.filter((v) => v.project === dir).map((v) => ({ id: v.id, name: v.name, sub: v.sub, path: v.path }));
+    const plans = lib.plans.filter((v) => v.project === dir).map((v) => ({ id: v.id, name: v.name, sub: v.sub, mtime: v.mtime }));
+    const previews = lib.videos.filter((v) => v.project === dir).map((v) => ({ id: v.id, name: v.name, sub: v.sub, mtime: v.mtime }));
+    return send(res, 200, { file: f, name: path.basename(f), md: fs.readFileSync(f, "utf8"), project: dir && S.idOf(dir), projectName: dir && path.basename(dir),
+      stills, plans, previews, music: dir ? musicOptions(dir) : [], picks: st.picks, rows: S.readFeedback(f).rows || {}, broll: dir ? !!brollIndexFile(dir) : false });
+  }
+  if (p === "/api/plan-row" && req.method === "POST") {
+    const b = await readBody(req);
+    return send(res, 200, planRow(S.pathFromAnyId(b.id, new Set([".md"])), b));
+  }
+  if (p === "/api/grade") return send(res, 200, gradePair(S.pathFromAnyId(q.get("id"), S.IMAGE_EXT)));
+  if (p === "/api/broll") {   // thumbnails companion made by `node cli.js broll-thumbs`
+    const dir = require("./routes").dirFromId(q.get("project"));
+    const f = brollIndexFile(dir);
+    if (!f) return send(res, 200, { none: true });
+    const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    for (const c of j.clips || []) for (const t of c.thumbs || []) t.url = `/api/file?id=${S.idOf(path.join(path.dirname(f), t.file))}`;
+    return send(res, 200, j);
   }
   if (p.startsWith("/api/cache/")) {
     const f = path.join(S.CACHE, path.normalize(decodeURIComponent(p.slice("/api/cache/".length))));
