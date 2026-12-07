@@ -28,45 +28,210 @@ async function loadLibrary() {
   S.lib = j.videos; S.libStills = j.stills || []; S.libPlans = j.plans || []; S.libProjects = j.projects || [];
   renderLibrary();
 }
-// Grouped by project (one video job), newest project first; each project shows its status badge and stage.
-function libItemHtml(v) {
-  const icon = v.kind === "image" ? "🖼 " : v.kind === "plan" ? "📝 " : "";
-  return `
-    <div class="lib-item ${S.cur && S.cur.id === v.id ? "sel" : ""}" data-id="${v.id}" data-kind="${v.kind || "video"}">
-      <div class="nm">${icon}${esc(v.name)}</div>
-      <div class="meta">${v.sub ? `<span class="sub">${esc(v.sub)}</span>` : ""}<span>${new Date(v.mtime).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>${v.kind === "video" || !v.kind ? `<span>${(v.size / 1e6).toFixed(1)} MB</span>` : ""}${v.open ? `<span class="badge">${v.open} open</span>` : v.notes ? `<span>${v.notes} notes</span>` : ""}</div>
-    </div>`;
+// Sidebar: batch ("CHF November") → project (one video job) → sections (Finals, Previews, Plan, Renders, Stills).
+// Open/closed state is kept in localStorage; the project of whatever is open always unfolds.
+const LIB = (() => { let o = {}; try { o = JSON.parse(store.get("cef-lib", "{}")) || {}; } catch {} return { st: o.st || {}, active: !!o.active, lastCur: null }; })();
+const libSave = () => store.set("cef-lib", JSON.stringify({ st: LIB.st, active: LIB.active }));
+const libIsOpen = (k, def) => (k in LIB.st ? LIB.st[k] : def);
+const PREVIEWS_SHOWN = 4;
+const SECTIONS = [["finals", "Finals"], ["previews", "Previews"], ["plan", "Plan"], ["renders", "Renders & layers"], ["stills", "Stills"]];
+const SEC_DEFAULT_OPEN = { finals: true, previews: true, plan: true, renders: false, stills: false };
+
+function libWhen(ms) {
+  const d = new Date(ms), now = new Date(), mins = (now - d) / 6e4;
+  if (mins < 1) return "now";
+  if (mins < 60) return Math.round(mins) + "m ago";
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (mins < 60 * 24 * 6) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
+const libBatchOf = (folder) => { const p = folder.split("/"); p.pop(); return p.join(" / ").replace(/:/g, "/") || "Other"; };
+// "CHF - AUGVID2 - CHF Plumbing Team" → AUGVID2 · CHF Plumbing Team;  "CHFPVID010 - The Lock-in Comment" → PVID010 · …
+function libProjLabel(base, batch) {
+  base = base.trim();
+  const m = base.match(/^(?:([A-Za-z]+)\s*-\s*)?([A-Za-z]*VID\d+)\s*[-–_ ]*\s*(.*)$/);
+  if (!m) return { code: "", title: base };
+  let code = m[2].toUpperCase();
+  const client = (batch.split(/[\s/]/)[0] || "").toUpperCase();
+  if (client && code.startsWith(client) && /VID\d/.test(code.slice(client.length))) code = code.slice(client.length);
+  let title = m[3].trim();
+  if (title && !/\s/.test(title)) title = title.replace(/[-_]+/g, " ");
+  title = title.replace(/^./, (c) => c.toUpperCase());
+  return { code, title: title || "" };
+}
+const libPretty = (t) => {
+  t = t.replace(/([a-z])([A-Z])/g, "$1 $2");
+  if (t.length > 2 && t === t.toUpperCase() && /[A-Z]/.test(t)) t = t[0] + t.slice(1).toLowerCase();
+  return t;
+};
+// Short name for a file: drop the client / video code / title prefix the group already shows; version and shape become tags.
+function libItemLabel(v, pl) {
+  let s = v.name.replace(/\.[^.]+$/, "");
+  if (v.kind === "plan") return { label: /^plan$/i.test(s) ? "Plan" : s, ver: "", fmt: "" };
+  if (v.kind === "image") return { label: s, ver: "", fmt: "" };
+  s = s.replace(/^[A-Za-z]{2,6}[-_ ]+(?=[A-Za-z]*VID\d)/, "").replace(/^[A-Za-z]*VID\d+[-_ ]*/i, "");
+  if (pl.title) {
+    const words = pl.title.split(/\s+/);
+    for (const cand of [words.join(""), words.slice(1).join("")]) {
+      const c = cand.replace(/[^a-z0-9]/gi, "");
+      if (c.length > 3) s = s.replace(new RegExp("^" + c + "(?=[-_ ]|$)[-_ ]*", "i"), "");
+    }
+  }
+  let ver = "", fmt = ""; const rest = [];
+  for (const t of s.split(/[-_ ]+/).filter(Boolean)) {
+    if (!ver && /^v\d+$/i.test(t)) ver = t.toLowerCase();
+    else if (/^(vertical|9x16)$/i.test(t)) fmt = "9:16";
+    else if (/^(square|1x1)$/i.test(t)) fmt = "1:1";
+    else if (/^(landscape|16x9)$/i.test(t)) fmt = "16:9";
+    else rest.push(libPretty(t));
+  }
+  let label = rest.join(" ");
+  if (!label) label = /^(finals|exports)/i.test(v.sub || "") ? "Final" : "Video";
+  return { label, ver, fmt };
+}
+function libSectionOf(v) {
+  if (v.kind === "image") return "stills";
+  if (v.kind === "plan") return "plan";
+  const top = (v.sub || "").split("/")[0].toLowerCase();
+  if (top === "finals" || top === "exports") return "finals";
+  if (top === "previews" || top === "feedback" || top === "") return "previews";
+  return "renders";
+}
+function libItemHtml(v, pl, sec) {
+  const L = libItemLabel(v, pl);
+  const icon = v.kind === "image" ? "🖼" : v.kind === "plan" ? "📝" : "";
+  const top = (v.sub || "").split("/")[0];
+  const where = sec === "renders" ? v.sub : (v.sub || "").includes("/") && v.kind !== "image" ? v.sub.slice(top.length + 1) : "";
+  const sel = S.cur && S.cur.id === v.id;
+  const tip = `${v.name}\n${v.folder}\n${new Date(v.mtime).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${v.size && (v.kind || "video") === "video" ? ` · ${(v.size / 1e6).toFixed(1)} MB` : ""}`;
+  const notes = v.open ? `<span class="li-open" title="${v.open} open note${v.open > 1 ? "s" : ""}">${v.open}</span>` : v.notes ? `<span class="li-notes" title="${v.notes} note${v.notes > 1 ? "s" : ""}, all resolved">✓${v.notes}</span>` : "";
+  return `<div class="lib-item${sel ? " sel" : ""}" data-id="${v.id}" data-kind="${v.kind || "video"}" title="${esc(tip)}">
+      ${icon ? `<span class="li-ic">${icon}</span>` : ""}<span class="nm">${esc(L.label)}${L.fmt && L.fmt !== "9:16" ? ` <span class="li-fmt">${L.fmt}</span>` : ""}${where ? ` <span class="li-where">${esc(where)}</span>` : ""}</span>
+      ${notes}${L.ver ? `<span class="li-ver">${L.ver}</span>` : ""}<span class="li-when">${libWhen(v.mtime)}</span></div>`;
+}
+const libChev = (open) => `<span class="chev${open ? " open" : ""}">▸</span>`;
+const libNeedsMe = (pj, open) => !!(open || (pj && (pj.ready || pj.audioReady || (pj.status && pj.status.state))));
+
 function renderLibrary() {
   const q = $("#libSearch").value.trim().toLowerCase();
-  const groups = new Map();
   const all = S.lib.concat(S.libPlans || [], S.libStills || []);
+  // build project → items
+  const projects = new Map();
   for (const v of all) {
-    if (q && !(v.name + " " + v.folder).toLowerCase().includes(q)) continue;
     const key = v.project || v.folder || "/";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(v);
+    if (!projects.has(key)) {
+      const pj = (S.libProjects || []).find((p) => p.dir === key);
+      const folder = pj ? pj.folder : (v.folder || key);
+      const batch = libBatchOf(folder);
+      const pl = libProjLabel(folder.split("/").pop(), batch);
+      projects.set(key, { key, pj, folder, batch, pl, items: [], last: 0, open: 0 });
+    }
+    const P_ = projects.get(key);
+    P_.items.push(v); P_.last = Math.max(P_.last, v.mtime || 0); P_.open += v.open || 0;
   }
-  const projOf = (k) => (S.libProjects || []).find((p) => p.dir === k);
-  const html = [...groups.entries()].map(([g, vs]) => {
-    const pj = projOf(g);
-    const vids = vs.filter((v) => (v.kind || "video") === "video"), plans = vs.filter((v) => v.kind === "plan"), stills = vs.filter((v) => v.kind === "image");
-    const open = S.libOpen && S.libOpen.has(g);
-    const title = pj ? pj.folder : (vs[0].folder || g);
-    return `<div class="lib-group" data-proj="${esc(g)}" title="${esc(g)}"><span class="lg-name">${esc(title)}</span>${pj ? window.projBadges ? projBadges(pj) : "" : ""}</div>` +
-      vids.map(libItemHtml).join("") + plans.map(libItemHtml).join("") +
-      (stills.length ? `<div class="lib-stills ${open || q ? "open" : ""}" data-proj="${esc(g)}"><div class="ls-head">🖼 Stills (${stills.length}) <span>${open || q ? "▾" : "▸"}</span></div>${open || q ? stills.map(libItemHtml).join("") : ""}</div>` : "");
-  }).join("");
-  $("#libList").innerHTML = html || `<div class="none">No videos found in the watched folders.</div>`;
+  // the open item's project (and section) unfolds once each time a new item opens
+  const curId = S.cur && S.cur.id;
+  let scrollToSel = false;
+  if (curId && curId !== LIB.lastCur) {
+    LIB.lastCur = curId; scrollToSel = true;
+    for (const P_ of projects.values()) {
+      const v = P_.items.find((x) => x.id === curId); if (!v) continue;
+      const sec = libSectionOf(v);
+      LIB.st["b:" + P_.batch] = true; LIB.st["p:" + P_.key] = true; LIB.st["s:" + P_.key + "|" + sec] = true;
+      if (sec === "previews") {
+        const pv = P_.items.filter((x) => libSectionOf(x) === "previews").sort((a, b) => b.mtime - a.mtime);
+        if (pv.findIndex((x) => x.id === curId) >= PREVIEWS_SHOWN) LIB.st["o:" + P_.key] = true;
+      }
+      libSave();
+    }
+  }
+  // filter
+  const fresh = Date.now() - 14 * 864e5;
+  const shown = [];
+  for (const P_ of projects.values()) {
+    if (LIB.active && !q && !(libNeedsMe(P_.pj, P_.open) || P_.last > fresh || P_.items.some((x) => x.id === curId))) continue;
+    let items = P_.items;
+    if (q) {
+      const projHit = (P_.folder + " " + P_.pl.code + " " + P_.pl.title).toLowerCase().includes(q);
+      if (!projHit) items = items.filter((v) => (v.name + " " + v.folder + " " + libItemLabel(v, P_.pl).label).toLowerCase().includes(q));
+      if (!items.length) continue;
+    }
+    shown.push({ ...P_, items });
+  }
+  // batches, newest activity first; projects newest first inside
+  const batches = new Map();
+  for (const P_ of shown.sort((a, b) => b.last - a.last)) {
+    if (!batches.has(P_.batch)) batches.set(P_.batch, []);
+    batches.get(P_.batch).push(P_);
+  }
+  const hidden = projects.size - shown.length;
+  let html = "";
+  for (const [b, ps] of batches) {
+    const bOpen = q || libIsOpen("b:" + b, true);
+    const attn = ps.filter((p) => libNeedsMe(p.pj, p.open)).length;
+    html += `<div class="lib-batch" data-tog="b:${esc(b)}" data-def="1">${libChev(bOpen)}<span class="lb-name">${esc(b)}</span>${!bOpen && attn ? `<span class="lb-dot" title="${attn} project${attn > 1 ? "s" : ""} with something new"></span>` : ""}<span class="lb-count">${ps.length}</span></div>`;
+    if (!bOpen) continue;
+    for (const P_ of ps) {
+      const pOpen = q || libIsOpen("p:" + P_.key, false);
+      const hasCur = P_.items.some((x) => x.id === curId);
+      const badges = P_.pj && window.projBadges ? projBadges(P_.pj) : "";
+      html += `<div class="lib-proj${pOpen ? " open" : ""}${hasCur ? " has-cur" : ""}">
+        <div class="lib-group" data-tog="p:${esc(P_.key)}" data-def="0" data-proj="${esc(P_.key)}" title="${esc(P_.folder)}">
+          <div class="lg-row">${libChev(pOpen)}${P_.pl.code && P_.pl.title ? `<span class="lg-code">${esc(P_.pl.code)}</span>` : ""}<span class="lg-name">${esc(P_.pl.title || P_.pl.code)}</span>${P_.open ? `<span class="li-open" title="${P_.open} open note${P_.open > 1 ? "s" : ""}">${P_.open}</span>` : ""}</div>
+          <div class="lg-sub">${badges}<span class="lg-when">${libWhen(P_.last)}</span></div>
+        </div>`;
+      if (pOpen) {
+        const bySec = {};
+        for (const v of P_.items) (bySec[libSectionOf(v)] ||= []).push(v);
+        for (const [sec, label] of SECTIONS) {
+          const vs = (bySec[sec] || []).sort((a, b) => b.mtime - a.mtime);
+          if (!vs.length) continue;
+          const sk = "s:" + P_.key + "|" + sec;
+          const sOpen = q || libIsOpen(sk, SEC_DEFAULT_OPEN[sec]);
+          const secOpenNotes = vs.reduce((n, v) => n + (v.open || 0), 0);
+          html += `<div class="lib-sec" data-tog="${esc(sk)}" data-def="${SEC_DEFAULT_OPEN[sec] ? 1 : 0}">${libChev(sOpen)}${label}<span class="ls-count">${vs.length}</span>${!sOpen && secOpenNotes ? `<span class="li-open" title="${secOpenNotes} open note${secOpenNotes > 1 ? "s" : ""} in here">${secOpenNotes}</span>` : ""}</div>`;
+          if (!sOpen) continue;
+          let list = vs, more = 0;
+          const ok = "o:" + P_.key;
+          if (sec === "previews" && !q && vs.length > PREVIEWS_SHOWN + 1 && !libIsOpen(ok, false)) { list = vs.slice(0, PREVIEWS_SHOWN); more = vs.length - PREVIEWS_SHOWN; }
+          html += `<div class="lib-items">${list.map((v) => libItemHtml(v, P_.pl, sec)).join("")}${more ? `<div class="lib-more" data-tog="${esc(ok)}" data-def="0">Show ${more} older${(() => { const n = vs.slice(PREVIEWS_SHOWN).reduce((a, v) => a + (v.open || 0), 0); return n ? ` <span class="li-open">${n} open</span>` : ""; })()}</div>` : sec === "previews" && vs.length > PREVIEWS_SHOWN + 1 && !q ? `<div class="lib-more" data-tog="${esc(ok)}" data-def="0">Show fewer</div>` : ""}</div>`;
+        }
+      }
+      html += `</div>`;
+    }
+  }
+  if (hidden && LIB.active && !q) html += `<div class="lib-hidden">${hidden} older project${hidden > 1 ? "s" : ""} hidden · <a href="#" data-act="show-all">show all</a></div>`;
+  const list = $("#libList"), top = list.scrollTop;
+  list.innerHTML = html || `<div class="none">${q ? "Nothing matches “" + esc(q) + "”." : "No videos found in the watched folders."}</div>`;
+  list.scrollTop = top;
+  $("#libActive").classList.toggle("on", LIB.active);
+  if (scrollToSel) { const s = list.querySelector(".lib-item.sel"); if (s) s.scrollIntoView({ block: "nearest" }); }
 }
 $("#libList").addEventListener("click", (e) => {
-  const sh = e.target.closest(".ls-head");
-  if (sh) { const k = sh.parentElement.dataset.proj; S.libOpen ||= new Set(); S.libOpen.has(k) ? S.libOpen.delete(k) : S.libOpen.add(k); return renderLibrary(); }
+  if (e.target.closest('[data-act="show-all"]')) { e.preventDefault(); LIB.active = false; libSave(); return renderLibrary(); }
+  const tg = e.target.closest("[data-tog]");
+  if (tg) {
+    if ($("#libSearch").value.trim()) return;   // while searching everything stays unfolded
+    const k = tg.dataset.tog; LIB.st[k] = !libIsOpen(k, tg.dataset.def === "1"); libSave(); return renderLibrary();
+  }
   const it = e.target.closest(".lib-item"); if (!it) return;
   if (it.dataset.kind && it.dataset.kind !== "video" && window.openItem) return openItem(it.dataset.id, it.dataset.kind);
   openVideo(it.dataset.id);
 });
 $("#libSearch").addEventListener("input", renderLibrary);
+$("#libSearch").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; renderLibrary(); e.target.blur(); } });
+$("#libActive").addEventListener("click", () => { LIB.active = !LIB.active; libSave(); renderLibrary(); });
+// Close every batch, project and section (the open item stays open in the player; its project doesn't re-unfold).
+$("#libCollapse").addEventListener("click", () => {
+  for (const k of Object.keys(LIB.st)) if (/^[pso]:/.test(k)) delete LIB.st[k];
+  for (const v of S.lib.concat(S.libPlans || [], S.libStills || [])) {
+    const key = v.project || v.folder || "/";
+    const pj = (S.libProjects || []).find((p) => p.dir === key);
+    LIB.st["b:" + libBatchOf(pj ? pj.folder : (v.folder || key))] = false;
+    LIB.st["s:" + key + "|" + libSectionOf(v)] = false;
+  }
+  libSave(); renderLibrary();
+});
 $("#libRefresh").addEventListener("click", async () => { await loadLibrary(); toast("Library rescanned"); });
 
 async function openVideo(id, frame) {

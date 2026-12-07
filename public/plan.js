@@ -121,7 +121,7 @@ function renderPlan() {
   const allRows = PV.rows.length;
   const approved = PV.rows.filter((r) => pl.rows[r.key]).length;
   let html = `<div class="plan-head">${pl.plans.length > 1 ? `<select id="planSel">${pl.plans.map((p) => `<option value="${p.id}" ${p.id === S.cur.id ? "selected" : ""}>${esc(p.sub ? p.sub + "/" : "")}${esc(p.name)}</option>`).join("")}</select>` : ""}
-    <span>${allRows ? `${approved} of ${allRows} rows approved` : ""}</span><span>·</span><span>Approve or comment on each row; picks go to Claude through <code>node cli.js next</code></span></div>`;
+    <span>${allRows ? `${approved} of ${allRows} rows approved` : ""}</span><span>·</span><span>Approve or comment on each row; picks go to Claude through <code>node cli.js next</code></span><button type="button" class="pg-jump" data-pg="jump">💬 General comment</button></div>`;
   let musicDone = !pl.music.length;
   for (const b of blocks) {
     if (b.t === "h") {
@@ -135,7 +135,7 @@ function renderPlan() {
       const key = "plan:" + b.heading, cur = pick(key);
       html += `<div class="opts" data-key="${esc(key)}" data-group="${esc(b.heading)}">${b.items.map((it, i) => {
         const o = optionOf(it, i);
-        return `<button type="button" class="opt ${cur && cur.choice === o.letter ? "picked" : ""}" data-choice="${esc(o.letter)}" data-label="${esc(o.letter + ": " + o.text.replace(/^["“]|["”]$/g, ""))}"><b>${esc(o.letter)}</b><span>${inlineMd(o.text)}</span>${o.note ? `<small class="muted">(${esc(o.note)})</small>` : ""}${cur && cur.choice === o.letter ? " ✓ picked" : ""}</button>`;
+        return `<button type="button" class="opt ${cur && cur.choice === o.letter ? "picked" : ""}" title="${cur && cur.choice === o.letter ? "Click again to unpick" : "Pick this one"}" data-choice="${esc(o.letter)}" data-label="${esc(o.letter + ": " + o.text.replace(/^["“]|["”]$/g, ""))}"><b>${esc(o.letter)}</b><span>${inlineMd(o.text)}</span>${o.note ? `<small class="muted">(${esc(o.note)})</small>` : ""}${cur && cur.choice === o.letter ? " ✓ picked" : ""}</button>`;
       }).join("")}</div>`;
     } else if (b.t === "table") {
       html += `<table class="ptable"><thead><tr>${b.head.map((h) => `<th>${inlineMd(h)}</th>`).join("")}<th></th></tr></thead><tbody>`;
@@ -154,7 +154,9 @@ function renderPlan() {
     }
   }
   if (!musicDone) html += musicHtml(pl);
+  html += generalHtml(notes);
   $("#planView").innerHTML = html;
+  const ta = $("#pgText"); if (ta) ta.value = PV.draft || "";
 }
 $("#planView").addEventListener("change", (e) => { if (e.target.id === "planSel") openPlan(e.target.value); });
 $("#planView").addEventListener("click", async (e) => {
@@ -162,12 +164,24 @@ $("#planView").addEventListener("click", async (e) => {
   const img = e.target.closest("img[data-still]"); if (img) return openItem(img.dataset.still, "image");
   const opt = e.target.closest(".opt");
   if (opt) {
-    const box = opt.closest(".opts");
+    const box = opt.closest(".opts"), key = box.dataset.key;
     try {
-      await jpost("/api/project", { dir: pl.project, action: "pick", key: box.dataset.key, group: box.dataset.group, choice: opt.dataset.choice, label: opt.dataset.label, kind: "option", by: author() });
-      pl.picks[box.dataset.key] = { choice: opt.dataset.choice, label: opt.dataset.label };
-      renderPlan(); toast(`Picked ${opt.dataset.label}`);
+      if (pl.picks[key] && pl.picks[key].choice === opt.dataset.choice) {   // clicking the picked one takes it back
+        await jpost("/api/project", { dir: pl.project, action: "unpick", key, by: author() });
+        delete pl.picks[key]; renderPlan(); toast(`Unpicked ${opt.dataset.label}`);
+      } else {
+        await jpost("/api/project", { dir: pl.project, action: "pick", key, group: box.dataset.group, choice: opt.dataset.choice, label: opt.dataset.label, kind: "option", by: author() });
+        pl.picks[key] = { choice: opt.dataset.choice, label: opt.dataset.label };
+        renderPlan(); toast(`Picked ${opt.dataset.label}`);
+      }
     } catch (err) { toast("Failed: " + err.message); }
+    return;
+  }
+  const pg = e.target.closest("[data-pg]");
+  if (pg) {
+    const ta = $("#pgText"); if (!ta) return;
+    if (pg.dataset.pg === "music" && !ta.value.trim()) { ta.value = "Music: "; PV.draft = ta.value; }
+    ta.scrollIntoView({ block: "center", behavior: "smooth" }); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
     return;
   }
   if (e.target.closest(".mtrack, #mvPrevSel")) return musicClick(e);
@@ -197,6 +211,31 @@ async function saveRowNote(r, text, extra = {}) {
 Hooks.on("feedback", () => { if (PV.on) renderPlan(); });
 Hooks.on("select", (n) => { if (PV.on && n.row != null) { const tr = document.querySelector(`#planView tr[data-row="${n.row}"]`); if (tr) tr.scrollIntoView({ block: "center", behavior: "smooth" }); } });
 
+// ---------- general comments on the whole plan (a plan note with no row) ----------
+function generalHtml(notes) {
+  const gen = notes.filter((n) => n.row == null);
+  return `<div class="plan-general" id="planGeneral"><h2>General comments</h2>
+    ${gen.map((n) => `<div class="row-note pg-note">${n.status === "resolved" ? "✓ " : ""}${esc(n.text)} <span class="muted">· ${esc(n.author || "")} #${n.id}</span>${n.reply ? `<div class="reply"><b>Claude:</b> ${esc(n.reply)}</div>` : ""}</div>`).join("")}
+    <form class="pg-form" id="pgForm"><textarea id="pgText" rows="3" placeholder="Anything about the plan as a whole: none of the music works, the hook feels slow, add a shot of… (⌘↵ to save)"></textarea>
+    <div class="pg-foot"><span class="muted">Goes to Claude with your other notes when you press Ready for Claude.</span><button class="primary">Save comment</button></div></form></div>`;
+}
+document.addEventListener("input", (e) => { if (e.target.id === "pgText") PV.draft = e.target.value; });
+document.addEventListener("keydown", (e) => {
+  if (e.target.id !== "pgText") return;
+  e.stopPropagation();   // keep ⌘↵ / Enter away from the main note composer
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("#pgForm").requestSubmit(); }
+  if (e.key === "Escape") e.target.blur();
+}, true);
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "pgForm") return;
+  e.preventDefault();
+  const t = $("#pgText").value.trim(); if (!t) return;
+  try {
+    S.fb = await jpost("/api/notes", { id: S.cur.id, note: { time: 0, end: null, frame: 0, text: t, category: "Plan", author: author() } });
+    PV.draft = ""; renderNotes(); renderPlan(); refreshLibraryCounts(); toast("Comment saved on the plan");
+  } catch (err) { toast("Failed: " + err.message); }
+});
+
 // ---------- music options under the current cut ----------
 function musicHtml(pl, underHeading) {
   const cut = pl.previews.find((p) => /preview|roughcut/i.test(p.name)) || pl.previews[0];
@@ -205,7 +244,8 @@ function musicHtml(pl, underHeading) {
     <div class="music-list">${pl.music.map((m) => `<div class="mtrack ${pk && pk.choice === m.id ? "picked" : ""} ${PV.music.playing === m.id ? "playing" : ""}" data-id="${m.id}">
       <button type="button" data-m="play" title="${m.premixed ? "Already mixed under the cut: plays instead of the preview's sound" : `Plays under the cut${m.offset ? ` from ${m.offset}s into the track` : ""}`}">${PV.music.playing === m.id ? "❚❚" : "▶"}</button>
       <span class="nm">${esc(m.name)}${m.premixed ? ' <span class="tag">pre-mixed</span>' : ""}</span>
-      <button type="button" data-m="pick" class="${pk && pk.choice === m.id ? "on-ok" : ""}">${pk && pk.choice === m.id ? "✓ Picked" : "Pick"}</button></div>`).join("")}</div>
+      <button type="button" data-m="pick" class="${pk && pk.choice === m.id ? "on-ok" : ""}" title="${pk && pk.choice === m.id ? "Click again to unpick" : "Pick this track"}">${pk && pk.choice === m.id ? "✓ Picked" : "Pick"}</button></div>`).join("")}
+      <button type="button" class="pg-none" data-pg="music">💬 None of these? Say what you'd like instead</button></div>
     <div class="mv-side">${cut ? `<video id="mvPrev" src="/api/video?id=${cut.id}" preload="auto" playsinline controls></video>
       <select id="mvPrevSel" title="The cut the music plays under">${pl.previews.map((p) => `<option value="${p.id}" ${p.id === cut.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
       <label class="muted">Music level <input id="mvVol" type="range" min="0" max="1" step="0.05" value="${store.get("cef-mvol", "0.35")}"></label>` : `<div class="muted">No preview in this project yet to play the music under.</div>`}</div></div>`;
@@ -219,8 +259,15 @@ async function musicClick(e) {
   const pl = PV.plan, row = e.target.closest(".mtrack"); if (!row) return;
   const m = pl.music.find((x) => x.id === row.dataset.id), act = e.target.closest("button") && e.target.closest("button").dataset.m;
   if (act === "pick") {
-    await jpost("/api/project", { dir: pl.project, action: "pick", key: "music", group: "Music", choice: m.id, label: m.name, kind: "music", by: author(), data: { file: m.name, folder: m.folder } });
-    pl.picks.music = { choice: m.id, label: m.name }; toast(`Music picked: ${m.name}`); renderPlan(); return;
+    try {
+      if (pl.picks.music && pl.picks.music.choice === m.id) {   // clicking the picked track again takes it back
+        await jpost("/api/project", { dir: pl.project, action: "unpick", key: "music", by: author() });
+        delete pl.picks.music; toast(`Music unpicked: ${m.name}`); renderPlan(); return;
+      }
+      await jpost("/api/project", { dir: pl.project, action: "pick", key: "music", group: "Music", choice: m.id, label: m.name, kind: "music", by: author(), data: { file: m.name, folder: m.folder } });
+      pl.picks.music = { choice: m.id, label: m.name }; toast(`Music picked: ${m.name}`); renderPlan();
+    } catch (err) { toast("Failed: " + err.message); }
+    return;
   }
   if (act !== "play") return;
   const mv = $("#mvPrev"); if (!mv) return toast("No preview to play under");

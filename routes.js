@@ -158,6 +158,16 @@ function projectAction(dir, b) {
       S.pushInbox(st, "pick", `PICK ${b.group || b.key}: ${b.label || b.choice}`, { key: b.key });
       break;
     }
+    case "unpick": {   // the reviewer clicked their pick again to take it back
+      if (!b.key) throw new Error("no key");
+      const was = st.picks[b.key]; if (!was) break;
+      delete st.picks[b.key];
+      const pending = st.inbox.some((x) => x.type === "pick" && !x.done && x.data && x.data.key === b.key);
+      st.inbox = st.inbox.filter((x) => !(x.type === "pick" && !x.done && x.data && x.data.key === b.key));
+      // Claude already saw the pick: tell it the pick is gone. Not seen yet: just drop it.
+      if (!pending) S.pushInbox(st, "pick", `PICK ${was.group || b.key}: taken back (was ${was.label}), nothing picked now`, { key: b.key, unpicked: was.label });
+      break;
+    }
     case "gradeRef": { st.gradeRef = b.path || null; break; }
     default: throw new Error("unknown action");
   }

@@ -22,8 +22,12 @@
   <main class="layout">
     <aside class="lib">
       <div class="lib-head">
-        <input id="libSearch" placeholder="Search videos…" />
+        <input id="libSearch" type="search" placeholder="Search projects and files…" />
         <button id="libRefresh" title="Rescan folders">↻</button>
+      </div>
+      <div class="lib-tools">
+        <button id="libActive" class="lib-chip" title="Show only projects with something going on (status, open notes, Ready for Claude, Audio ready) or changed in the last 14 days">Active only</button>
+        <button id="libCollapse" class="lib-chip" title="Close every batch, project and section">Collapse all</button>
       </div>
       <div id="libList" class="lib-list"></div>
     </aside>

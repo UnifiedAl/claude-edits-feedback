@@ -163,6 +163,8 @@ if (cmd === "list") {
           versions: "client approved: wait for the Deliverables request (or ask which ratios are needed)", done: "all stages done" }[d.next] || `do the ${stageLabel(d.next)} stage`));
       } else if (it.type === "pick" && st.picks[d.key]) {
         const pk = st.picks[d.key]; console.log(`      → ${pk.group}: ${pk.label}${pk.data ? "  " + JSON.stringify(pk.data) : ""}`);
+      } else if (it.type === "pick") {
+        console.log(`      → nothing picked for this now${d.unpicked ? ` (the reviewer took back "${d.unpicked}")` : ""}`);
       } else if (it.type === "client" && d.request) {
         const r = st.client.find((c) => c.id === d.request);
         if (r) console.log(`      ┌ pasted ${r.at.slice(0, 16).replace("T", " ")}${r.file ? ` on ${path.basename(r.file)}` : ""}\n      │ ${r.text.replace(/\n/g, "\n      │ ")}\n      └ → node cli.js client-note "<final file>" <seconds|mm:ss:ff> "note" --req ${r.id} [--end t] [--category X]   (the reviewer checks them in the app)`);
