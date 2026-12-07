@@ -40,3 +40,5 @@ Claude's side: start every session with `node cli.js next`; set badges with `nod
 make companions with every preview (`node cli.js companions <preview>` + framing export). `node cli.js help` lists everything.
 Code: server.js (original routes) · routes.js / extras.js (new API) · store.js (shared) · cli.js + cli-extras.js · public/*.js.
 State: data/projects/*.json (stages, status, inbox), data/settings, data/cache, data/voice. Note JSON format unchanged (new fields are optional).
+
+On/off: double-click `~/Desktop/Claude Code Video Editor/Claude Edits Feedback ON-OFF.command` (runs `toggle.sh`): stops the server if it is running, otherwise starts it and opens the app.
